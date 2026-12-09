@@ -3,6 +3,7 @@
  */
 
 import { initSearchModal } from './search.js';
+import { focusWithinDialog, restoreDialogFocus } from './dialog-focus.js';
 import { getPrefs } from './store.js';
 import { renderExamView } from './views/exam.js';
 import { renderHomeView } from './views/home.js';
@@ -17,6 +18,9 @@ const toastContainer = document.getElementById('toast-container');
 let manifestCache = null;
 const examCache = new Map();
 let activeViewCleanup = null;
+let routeVersion = 0;
+let lightboxReturnFocus = null;
+let lightboxPreviousOverflow = '';
 
 export function applyPrefs() {
   const prefs = getPrefs();
@@ -36,13 +40,20 @@ export function showToast(msg, duration = 2400) {
 
 export function openLightbox(src) {
   if (!src) return;
+  lightboxReturnFocus = document.activeElement;
+  lightboxPreviousOverflow = document.body.style.overflow;
   lightboxImg.src = src;
   lightboxModal.hidden = false;
+  document.body.style.overflow = 'hidden';
+  lightboxModal.querySelector('.lightbox-close')?.focus();
 }
 
 export function closeLightbox() {
+  if (lightboxModal.hidden) return;
   lightboxModal.hidden = true;
   lightboxImg.src = '';
+  document.body.style.overflow = lightboxPreviousOverflow;
+  restoreDialogFocus(lightboxReturnFocus);
 }
 
 lightboxModal?.addEventListener('click', (e) => {
@@ -53,8 +64,19 @@ lightboxModal?.addEventListener('click', (e) => {
 
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !lightboxModal.hidden) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
     closeLightbox();
   }
+});
+lightboxModal?.addEventListener('keydown', (event) => focusWithinDialog(lightboxModal, event));
+
+document.getElementById('skip-content')?.addEventListener('click', () => {
+  const main = appRoot.querySelector('main');
+  if (!main) return;
+  main.tabIndex = -1;
+  main.focus();
+  main.scrollIntoView({ block: 'start' });
 });
 
 export function renderMathIn(el) {
@@ -123,6 +145,8 @@ function parseHash() {
 }
 
 async function handleRoute() {
+  const version = ++routeVersion;
+  const isCurrent = () => version === routeVersion;
   searchModal.close();
   if (typeof activeViewCleanup === 'function') {
     try {
@@ -137,6 +161,8 @@ async function handleRoute() {
 
   try {
     const manifest = await loadManifest();
+    if (!isCurrent()) return;
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
     const { segments, query } = parseHash();
 
     if (segments.length === 0) {
@@ -150,7 +176,7 @@ async function handleRoute() {
       const attemptId = query.get('attemptId') || null;
       const initialSection = query.get('section') || null;
       const initialQid = query.get('qid') || null;
-      activeViewCleanup = await renderExamView(appRoot, {
+      const cleanup = await renderExamView(appRoot, {
         examId,
         mode,
         attemptId,
@@ -163,13 +189,19 @@ async function handleRoute() {
         openLightbox,
         openSearch,
         showToast,
+        isCurrent,
       });
+      if (!isCurrent()) {
+        cleanup?.();
+        return;
+      }
+      activeViewCleanup = cleanup;
       return;
     }
 
     if (segments[0] === 'result' && segments[1]) {
       const attemptId = decodeURIComponent(segments[1]);
-      renderResultView(appRoot, { attemptId, loadExam, navigate, openSearch });
+      renderResultView(appRoot, { attemptId, loadExam, navigate, openSearch, isCurrent });
       return;
     }
 
@@ -183,12 +215,14 @@ async function handleRoute() {
         renderMathIn,
         openSearch,
         showToast,
+        isCurrent,
       });
       return;
     }
 
     navigate('#/');
   } catch (err) {
+    if (!isCurrent()) return;
     console.error(err);
     appRoot.innerHTML = `
       <div class="container">

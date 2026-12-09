@@ -3,6 +3,7 @@
  */
 
 import { icon } from './icons.js';
+import { focusWithinDialog, restoreDialogFocus } from './dialog-focus.js';
 
 const QUICK_CHIPS = ['心理学', '環境', '行動経済学', 'ロボット', '2023', '内容一致', '記述', '正四面体'];
 
@@ -10,7 +11,9 @@ function escapeHtml(str) {
   return String(str || '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 function escapeRegExp(str) {
@@ -35,6 +38,8 @@ export function initSearchModal({ navigate }) {
   let sectionFilter = 'all';
   let yearFilter = 'all';
   let activeIdx = 0;
+  let returnFocus = null;
+  let previousOverflow = '';
 
   const loadIndex = async () => {
     if (indexCache) return indexCache;
@@ -47,6 +52,9 @@ export function initSearchModal({ navigate }) {
         .then((data) => {
           indexCache = data;
           return data;
+        }).catch((error) => {
+          loadingPromise = null;
+          throw error;
         });
     }
     return loadingPromise;
@@ -123,7 +131,7 @@ export function initSearchModal({ navigate }) {
       if (countEl) countEl.textContent = `已索引 ${indexCache.count} 道真题与解析`;
       bodyEl.innerHTML = `
         <div class="search-welcome">
-          <div class="search-welcome-title">${icon('sparkles', 15)} 热门检索关键词（点击直达）</div>
+          <div class="search-welcome-title">从一个词，找到一道题</div>
           <div class="search-chips-row">
             ${QUICK_CHIPS.map(
               (c) => `<button type="button" class="search-chip" data-chip="${escapeHtml(c)}">${escapeHtml(c)}</button>`
@@ -225,12 +233,13 @@ export function initSearchModal({ navigate }) {
             type="text"
             id="global-search-input"
             class="search-input"
-            placeholder="搜索全部 9 套真题：日语原文、中文解析、词汇、考点、年份…"
+            placeholder="搜索题目、解析、词汇或年份…"
+            aria-label="搜索题目、解析、词汇或年份"
             value="${escapeHtml(query)}"
             autocomplete="off"
           />
-          <button type="button" class="btn btn-xs btn-ghost" id="search-clear-btn" title="清空">${icon('x', 14)}</button>
-          <kbd class="kbd-tag">ESC</kbd>
+          <button type="button" class="btn btn-xs btn-ghost" id="search-clear-btn" aria-label="清空搜索与筛选" title="清空">${icon('x', 14)}</button>
+          <button type="button" class="btn btn-xs btn-ghost" id="search-close-btn">关闭</button>
         </div>
 
         <div class="search-filter-bar">
@@ -245,7 +254,7 @@ export function initSearchModal({ navigate }) {
             ]
               .map(
                 ([k, lbl]) =>
-                  `<button type="button" class="search-pill ${sectionFilter === k ? 'active' : ''}" data-ssec="${k}">${lbl}</button>`
+                  `<button type="button" class="search-pill ${sectionFilter === k ? 'active' : ''}" data-ssec="${k}" aria-pressed="${sectionFilter === k}">${lbl}</button>`
               )
               .join('')}
           </div>
@@ -259,10 +268,10 @@ export function initSearchModal({ navigate }) {
           </select>
         </div>
 
-        <div class="search-results-body" id="search-results-body"></div>
+        <div class="search-results-body" id="search-results-body" aria-label="搜索结果"></div>
 
         <div class="search-footer">
-          <span id="search-result-count">正在准备搜索…</span>
+          <span id="search-result-count" aria-live="polite">正在准备搜索…</span>
           <span class="search-shortcuts-hint">↑↓ 选择 · Enter 跳转 · Esc 关闭</span>
         </div>
       </div>
@@ -293,6 +302,7 @@ export function initSearchModal({ navigate }) {
       }
     });
 
+    modal.querySelector('#search-close-btn')?.addEventListener('click', close);
     modal.querySelector('#search-clear-btn')?.addEventListener('click', () => {
       query = '';
       sectionFilter = 'all';
@@ -307,7 +317,10 @@ export function initSearchModal({ navigate }) {
       btn.addEventListener('click', () => {
         sectionFilter = btn.dataset.ssec;
         activeIdx = 0;
-        modal.querySelectorAll('[data-ssec]').forEach((b) => b.classList.toggle('active', b === btn));
+        modal.querySelectorAll('[data-ssec]').forEach((b) => {
+          b.classList.toggle('active', b === btn);
+          b.setAttribute('aria-pressed', String(b === btn));
+        });
         renderBody();
       });
     });
@@ -321,6 +334,10 @@ export function initSearchModal({ navigate }) {
 
   const open = async (initialQuery = '') => {
     if (!modal) return;
+    if (modal.hidden) {
+      returnFocus = document.activeElement;
+      previousOverflow = document.body.style.overflow;
+    }
     if (typeof initialQuery === 'string' && initialQuery.trim() !== '') {
       query = initialQuery;
     }
@@ -342,15 +359,19 @@ export function initSearchModal({ navigate }) {
   const close = () => {
     if (!modal || modal.hidden) return;
     modal.hidden = true;
-    document.body.style.overflow = '';
+    document.body.style.overflow = previousOverflow;
+    restoreDialogFocus(returnFocus);
   };
 
   modal?.addEventListener('click', (e) => {
     if (e.target === modal) close();
   });
+  modal?.addEventListener('keydown', (event) => focusWithinDialog(modal, event));
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && modal && !modal.hidden) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
       close();
     }
   });

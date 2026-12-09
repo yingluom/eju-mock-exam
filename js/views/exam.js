@@ -35,6 +35,17 @@ function formatInlineCode(escapedHtml) {
   return escapedHtml.replace(/`([^`\n]+)`/g, '<code>$1</code>');
 }
 
+function escapeAttribute(str) {
+  return escapeHtml(str).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+// The source notes use a small amount of Markdown; format only escaped text.
+function formatWritingNotes(text = '') {
+  return escapeHtml(text)
+    .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/\n/g, '<br/>');
+}
+
 /**
  * Safely format passage body paragraphs while preserving intentional <u>...</u> tags.
  */
@@ -94,10 +105,12 @@ export async function renderExamView(
     openLightbox,
     openSearch,
     showToast,
+    isCurrent = () => true,
   }
 ) {
   root.innerHTML = `<div class="loading-screen"><div class="spinner"></div><p>正在加载试卷数据…</p></div>`;
   const exam = await loadExam(examId);
+  if (!isCurrent()) return;
   const isMath = exam.subject === 'math1';
 
   // Restore state depending on mode
@@ -137,6 +150,10 @@ export async function renderExamView(
   let showWritingSample = mode === 'review';
   let activeWritingIdx = 0;
   let omrOpen = false;
+  let settingsOpen = false;
+  let criteriaOpen = false;
+  let loadedListeningQuestion = null;
+  let renderedQuestionKey = null;
 
   // Build section list
   let sections = [];
@@ -201,7 +218,9 @@ export async function renderExamView(
       elapsedSeconds = info.elapsedSeconds;
       const timerEl = root.querySelector('#exam-timer-box');
       if (timerEl) {
-        timerEl.innerHTML = `${info.paused ? icon('pause', 14) : icon('clock', 14)} ${info.formatted}`;
+        timerEl.querySelector('.timer-value').textContent = info.formatted;
+        timerEl.querySelector('.timer-label').textContent = info.paused ? '已暂停' : mode === 'exam' ? '剩余' : '已用时';
+        timerEl.setAttribute('aria-label', `${info.paused ? '已暂停，' : ''}${mode === 'exam' ? '剩余时间' : '已用时间'}`);
         timerEl.classList.toggle('warning', info.warning);
       }
       if (info.elapsedSeconds % 5 === 0) persistProgress();
@@ -283,21 +302,47 @@ export async function renderExamView(
     return { answered, total };
   };
 
+  const closeOMRDrawer = () => {
+    omrOpen = false;
+    const drawer = root.querySelector('#omr-drawer');
+    if (drawer) drawer.hidden = true;
+    const trigger = root.querySelector('#open-omr-btn');
+    trigger?.setAttribute('aria-expanded', 'false');
+    trigger?.focus({ preventScroll: true });
+  };
+
   const render = () => {
     const prefs = getPrefs();
     const sec = getCurrentSection();
     const item = sec.items[currentQIndex] || sec.items[0];
     const counts = getProgressCounts();
+    const questionKey = `${sec.key}:${sec.key === 'writing' ? activeWritingIdx : item?.id}`;
+    const sameQuestion = renderedQuestionKey === questionKey;
+    const previousScroll = { x: window.scrollX, y: window.scrollY };
+    const materialScroll = root.querySelector('.workspace-material')?.scrollTop || 0;
+    const activeControl = root.contains(document.activeElement) ? document.activeElement : null;
+    const focusedId = activeControl?.id;
+    const focusedChoice = activeControl?.dataset.choice;
+    const focusedElimination = activeControl?.dataset.elim;
+    settingsOpen = root.querySelector('.exam-settings')?.open ?? settingsOpen;
+    criteriaOpen = root.querySelector('.writing-criteria')?.open ?? criteriaOpen;
+    renderedQuestionKey = questionKey;
 
-    // Load TTS script if listening / listeningReading
+    // Repainting controls must not restart a listening question already playing.
     if (!isMath && (sec.key === 'listeningReading' || sec.key === 'listening')) {
-      tts.loadScript(item?.script || []);
+      if (loadedListeningQuestion !== questionKey) {
+        tts.loadScript(item?.script || []);
+        loadedListeningQuestion = questionKey;
+      }
     } else {
       tts.stop();
+      loadedListeningQuestion = null;
     }
 
     const modeBadge =
       mode === 'exam' ? '模拟考试' : mode === 'review' ? '逐题复盘' : '刷题练习';
+    const fontLabels = { sm: '紧凑', md: '标准', lg: '大字' };
+    const materialLabel = isMath ? '题目材料' : sec.key === 'writing' ? '作文题目' : sec.key === 'reading' ? '阅读材料' : '听力材料';
 
     const getSectionBadgeCount = (s) => {
       if (isMath) {
@@ -317,27 +362,36 @@ export async function renderExamView(
       <header class="exam-topbar">
         <div class="exam-topbar-inner">
           <div class="exam-title-group">
-            <button type="button" class="btn btn-sm" id="exit-exam-btn">${icon('chevronLeft', 14)} 返回</button>
-            <span class="badge ${mode === 'exam' ? 'badge-accent' : 'badge-primary'}">${modeBadge}</span>
-            <span class="exam-title-text">${exam.title}</span>
+            <button type="button" class="btn btn-sm btn-ghost" id="exit-exam-btn" aria-label="返回试卷目录，保留作答进度">${icon('chevronLeft', 14)} 返回</button>
+            <div class="exam-context">
+              <span class="exam-mode-label">${modeBadge}</span>
+              <span class="exam-title-text">${escapeHtml(exam.title)}</span>
+            </div>
           </div>
 
           <div class="exam-controls-group">
-            <div class="timer-box ${timer.isWarning() ? 'warning' : ''}" id="exam-timer-box">
-              ${icon('clock', 14)} ${mode === 'review' ? formatDuration(elapsedSeconds) : formatDuration(timer.getDisplaySeconds())}
+            <div class="timer-box exam-timer ${mode === 'exam' && timer.isWarning() ? 'warning' : ''}" id="exam-timer-box" role="timer" aria-live="off" aria-label="${mode === 'exam' ? '剩余时间' : '已用时间'}">
+              <span class="timer-label">${mode !== 'review' && timer.paused ? '已暂停' : mode === 'exam' ? '剩余' : '已用时'}</span>
+              <span class="timer-value">${mode === 'review' ? formatDuration(elapsedSeconds) : formatDuration(timer.getDisplaySeconds())}</span>
             </div>
             ${
               mode !== 'review'
-                ? `<button type="button" class="btn btn-sm" id="pause-timer-btn">${timer.paused ? `${icon('play', 13)} 继续` : `${icon('pause', 13)} 暂停`}</button>`
+                ? `<button type="button" class="btn btn-sm btn-ghost" id="pause-timer-btn" aria-label="${timer.paused ? '继续计时' : '暂停计时'}">${timer.paused ? `${icon('play', 13)} 继续` : `${icon('pause', 13)} 暂停`}</button>`
                 : ''
             }
-            <button type="button" class="btn btn-sm" id="exam-search-btn" title="全库搜索真题">${icon('search', 14)}</button>
-            <button type="button" class="btn btn-sm" id="font-cycle-btn" title="切换字号">字号: ${prefs.fontSize.toUpperCase()}</button>
-            <button type="button" class="btn btn-sm" id="exam-theme-btn" title="切换主题">${prefs.theme === 'dark' ? icon('sun', 14) : icon('moon', 14)}</button>
-            <button type="button" class="btn btn-sm" id="open-omr-btn">${icon('grid', 14)} 答题卡 (${counts.answered}/${counts.total})</button>
+            <details class="exam-settings" ${settingsOpen ? 'open' : ''}>
+              <summary>阅读设置</summary>
+              <div class="exam-settings-panel">
+                <button type="button" class="btn btn-sm" id="font-cycle-btn">字号：${fontLabels[prefs.fontSize] || '标准'}</button>
+                <button type="button" class="btn btn-sm" id="exam-theme-btn">${prefs.theme === 'dark' ? `${icon('sun', 14)} 浅色外观` : `${icon('moon', 14)} 深色外观`}</button>
+                <button type="button" class="btn btn-sm" id="exam-search-btn">${icon('search', 14)} 搜索真题</button>
+                <p>${isMath ? '使用答题卡跳转到指定大题' : sec.key === 'writing' ? '字号与外观会为下次保留' : mode === 'review' ? '左右方向键切换题目' : '数字 1–4 选答案 · 方向键切题'}</p>
+              </div>
+            </details>
+            <button type="button" class="btn btn-sm" id="open-omr-btn" aria-haspopup="dialog" aria-expanded="${omrOpen}" aria-controls="omr-drawer">${icon('grid', 14)} 答题卡 <span>${counts.answered}/${counts.total}</span></button>
             ${
               mode !== 'review'
-                ? `<button type="button" class="btn btn-sm btn-accent" id="submit-exam-btn">交卷评分</button>`
+                ? `<button type="button" class="btn btn-sm btn-primary" id="submit-exam-btn">交卷</button>`
                 : ''
             }
           </div>
@@ -346,11 +400,11 @@ export async function renderExamView(
 
       <div class="section-bar">
         <div class="section-bar-inner">
-          <div class="section-tabs">
+          <div class="section-tabs" role="group" aria-label="试卷板块">
             ${sections
               .map(
                 (s) => `
-              <button type="button" class="section-tab ${s.key === sec.key ? 'active' : ''}" data-sec="${s.key}">
+              <button type="button" class="section-tab ${s.key === sec.key ? 'active' : ''}" data-sec="${s.key}" aria-pressed="${s.key === sec.key}">
                 <span>${s.label}</span>
                 <span class="section-tab-count">${getSectionBadgeCount(s)}</span>
               </button>`
@@ -361,15 +415,20 @@ export async function renderExamView(
         </div>
       </div>
 
+      <nav class="workspace-jump-nav" aria-label="材料与作答区导航">
+        <button type="button" class="btn btn-ghost btn-sm" data-workspace-jump="material">${materialLabel}</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-workspace-jump="answer">${mode === 'review' ? '答案与解析' : '作答区'}</button>
+      </nav>
       <main id="exam-workspace-main"></main>
 
       <!-- OMR Answer Sheet Drawer -->
       <div class="drawer-backdrop" id="omr-drawer" ${omrOpen ? '' : 'hidden'}>
-        <div class="drawer-panel">
+        <div class="drawer-panel" role="dialog" aria-modal="true" aria-labelledby="omr-title" tabindex="-1">
           <div style="display:flex; justify-content:space-between; align-items:center;">
-            <h3 style="margin:0;">答题卡导航</h3>
+            <h3 style="margin:0;" id="omr-title">答题卡</h3>
             <button type="button" class="btn btn-sm" id="close-omr-btn">关闭</button>
           </div>
+          <p class="omr-legend">✓ ${mode === 'review' ? '正确' : '已答'} · ${mode === 'review' ? '× 错误 · ※ 参考题 · ' : ''}— 未答 · ${icon('flag', 12)} 已标记</p>
           <div id="omr-drawer-body"></div>
         </div>
       </div>
@@ -380,7 +439,11 @@ export async function renderExamView(
       persistProgress();
       navigate('#/');
     });
-    root.querySelector('#exam-search-btn')?.addEventListener('click', () => openSearch?.(''));
+    root.querySelector('#exam-search-btn')?.addEventListener('click', () => {
+      root.querySelector('.exam-settings').open = false;
+      settingsOpen = false;
+      openSearch?.('');
+    });
     root.querySelector('#pause-timer-btn')?.addEventListener('click', () => {
       timer.togglePause();
       render();
@@ -390,27 +453,26 @@ export async function renderExamView(
       const next = order[(order.indexOf(getPrefs().fontSize) + 1) % order.length];
       savePrefs({ fontSize: next });
       applyPrefs();
-      render();
+      root.querySelector('#font-cycle-btn').textContent = `字号：${fontLabels[next]}`;
     });
     root.querySelector('#exam-theme-btn')?.addEventListener('click', () => {
-      savePrefs({ theme: getPrefs().theme === 'dark' ? 'light' : 'dark' });
+      const theme = getPrefs().theme === 'dark' ? 'light' : 'dark';
+      savePrefs({ theme });
       applyPrefs();
-      render();
+      root.querySelector('#exam-theme-btn').innerHTML = theme === 'dark'
+        ? `${icon('sun', 14)} 浅色外观`
+        : `${icon('moon', 14)} 深色外观`;
     });
     root.querySelector('#open-omr-btn')?.addEventListener('click', () => {
       omrOpen = true;
       root.querySelector('#omr-drawer').hidden = false;
+      root.querySelector('#open-omr-btn').setAttribute('aria-expanded', 'true');
       renderOMRDrawer();
+      root.querySelector('#close-omr-btn').focus();
     });
-    root.querySelector('#close-omr-btn')?.addEventListener('click', () => {
-      omrOpen = false;
-      root.querySelector('#omr-drawer').hidden = true;
-    });
+    root.querySelector('#close-omr-btn')?.addEventListener('click', closeOMRDrawer);
     root.querySelector('#omr-drawer')?.addEventListener('click', (e) => {
-      if (e.target.id === 'omr-drawer') {
-        omrOpen = false;
-        e.target.hidden = true;
-      }
+      if (e.target.id === 'omr-drawer') closeOMRDrawer();
     });
     root.querySelector('#submit-exam-btn')?.addEventListener('click', () => {
       const { answered, total } = getProgressCounts();
@@ -439,7 +501,40 @@ export async function renderExamView(
       renderJapaneseQuestion(workspace, sec, item);
     }
 
+    const jumpNav = root.querySelector('.workspace-jump-nav');
+    const materialPane = workspace.querySelector('.workspace-material');
+    const answerPane = workspace.querySelector('.workspace-answer');
+    jumpNav.hidden = !materialPane;
+    if (materialPane && answerPane) {
+      const returnButton = document.createElement('button');
+      returnButton.type = 'button';
+      returnButton.className = 'btn btn-ghost btn-sm workspace-return-link';
+      returnButton.dataset.workspaceJump = 'material';
+      returnButton.textContent = `返回${materialLabel}`;
+      answerPane.prepend(returnButton);
+    }
+    root.querySelectorAll('[data-workspace-jump]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const target = workspace.querySelector(`.workspace-${button.dataset.workspaceJump}`);
+        target?.scrollIntoView({ block: 'start', behavior: 'auto' });
+        target?.focus({ preventScroll: true });
+      });
+    });
+
     if (omrOpen) renderOMRDrawer();
+    if (sameQuestion) {
+      const material = workspace.querySelector('.workspace-material');
+      if (material) material.scrollTop = materialScroll;
+      window.scrollTo(previousScroll.x, previousScroll.y);
+    }
+    const focusTarget = focusedId
+      ? root.querySelector(`#${CSS.escape(focusedId)}`)
+      : focusedChoice != null
+      ? root.querySelector(`[data-choice="${focusedChoice}"]`)
+      : focusedElimination != null
+      ? root.querySelector(`[data-elim="${focusedElimination}"]`)
+      : null;
+    if (focusTarget && !focusTarget.disabled) focusTarget.focus({ preventScroll: true });
   };
 
   const renderOMRDrawer = () => {
@@ -456,10 +551,12 @@ export async function renderExamView(
           if (mode === 'review' && res) cls = res.isCorrect ? 'correct' : 'wrong';
           if (prob.id === currentSectionKey) cls += ' current';
           if (flags[prob.id]) cls += ' flagged';
+          const status = mode === 'review' && res ? (res.isCorrect ? '正确' : '有错题或未答空') : allFilled ? '已答' : filledCount > 0 ? '部分作答' : '未答';
+          const label = `${prob.title || prob.id}，${filledCount}/${prob.slots.length} 空，${status}${flags[prob.id] ? '，已标记' : ''}`;
           return `
-            <button type="button" class="btn omr-math-jump ${cls}" data-sec="${prob.id}" style="width:100%; justify-content:space-between; margin-bottom:8px;">
-              <span>${prob.title || prob.id}</span>
-              <span>${filledCount}/${prob.slots.length} 空</span>
+            <button type="button" class="btn omr-math-jump ${cls}" data-sec="${prob.id}" aria-label="${escapeAttribute(label)}" ${prob.id === currentSectionKey ? 'aria-current="true"' : ''} style="width:100%; justify-content:space-between; margin-bottom:8px;">
+              <span>${escapeHtml(prob.title || prob.id)} ${flags[prob.id] ? icon('flag', 12) : ''}</span>
+              <span>${filledCount}/${prob.slots.length} 空 · ${status}</span>
             </button>
           `;
         })
@@ -470,6 +567,7 @@ export async function renderExamView(
           currentQIndex = 0;
           omrOpen = false;
           render();
+          root.querySelector('.workspace-answer')?.focus({ preventScroll: true });
         });
       });
       return;
@@ -491,7 +589,13 @@ export async function renderExamView(
                 }
                 if (s.key === currentSectionKey && idx === currentQIndex) cls += ' current';
                 if (flags[q.id]) cls += ' flagged';
-                return `<button type="button" class="omr-item-btn ${cls}" data-sec="${s.key}" data-idx="${idx}">${q.answerNo}</button>`;
+                const reviewed = mode === 'review' && res && !res.omittedKey;
+                const referenceOnly = mode === 'review' && res?.omittedKey;
+                const status = u == null ? '未答' : referenceOnly ? '参考题（未计分）' : reviewed ? (res.isCorrect ? '正确' : '错误') : '已答';
+                const stateSymbol = u == null ? '—' : referenceOnly ? '※' : reviewed && !res.isCorrect ? '×' : '✓';
+                const current = s.key === currentSectionKey && idx === currentQIndex;
+                const label = `${s.label}，第 ${q.answerNo} 题，${status}${flags[q.id] ? '，已标记' : ''}${current ? '，当前题' : ''}`;
+                return `<button type="button" class="omr-item-btn ${cls}" data-sec="${s.key}" data-idx="${idx}" aria-label="${escapeAttribute(label)}" ${current ? 'aria-current="true"' : ''}><span class="omr-question-number">${q.answerNo}</span><span class="omr-state-icon" aria-hidden="true">${stateSymbol}${flags[q.id] ? ` ${icon('flag', 10)}` : ''}</span></button>`;
               })
               .join('')}
           </div>
@@ -506,6 +610,7 @@ export async function renderExamView(
         currentQIndex = Number(b.dataset.idx);
         omrOpen = false;
         render();
+        root.querySelector('.workspace-answer')?.focus({ preventScroll: true });
       });
     });
   };
@@ -521,18 +626,18 @@ export async function renderExamView(
     const pct = Math.min(100, Math.round((charCount / 500) * 100));
     const inTarget = charCount >= 400 && charCount <= 500;
 
-    root.querySelector('#sec-progress-text').textContent = `記述問題 (2題任選1題作答，参考字数 400〜500字)`;
+    root.querySelector('#sec-progress-text').textContent = `${prompts.length} 题任选 1 题 · 400–500 字`;
 
     workspace.className = 'exam-workspace';
     workspace.innerHTML = `
-      <section class="pane-card left-pane">
+      <section class="pane-card left-pane workspace-material" aria-label="作文题目" tabindex="-1">
         <div class="pane-toolbar">
           <div class="pill-tabs">
             ${prompts
               .map(
                 (p, i) => `
-              <button type="button" class="pill-tab ${i === activeWritingIdx ? 'active' : ''}" data-widx="${i}">
-                ${p.title || `問題 ${i + 1}`}
+              <button type="button" class="pill-tab ${i === activeWritingIdx ? 'active' : ''}" data-widx="${i}" lang="ja" aria-pressed="${i === activeWritingIdx}">
+                ${escapeHtml(p.title || `問題 ${i + 1}`)}
               </button>`
               )
               .join('')}
@@ -540,27 +645,27 @@ export async function renderExamView(
           <span class="badge badge-primary">記述 · 不计入客观分</span>
         </div>
 
-        <div class="jp-passage">${formatPassageHtml(prompt.prompt || '')}</div>
+        <div class="jp-passage" lang="ja">${formatPassageHtml(prompt.prompt || '')}</div>
 
         ${
           writingData.rubricSummary
-            ? `<div class="passage-notes">
-                 <strong>公式採点基準（满分 50 点）：</strong><br/>
-                 ${escapeHtml(writingData.rubricSummary).replace(/\n/g, '<br/>')}
-               </div>`
+            ? `<details class="writing-criteria" ${criteriaOpen ? 'open' : ''}>
+                 <summary>查看作文评分标准 <span>满分 50 分</span></summary>
+                 <div class="writing-criteria-body">${formatWritingNotes(writingData.rubricSummary)}</div>
+               </details>`
             : ''
         }
       </section>
 
-      <section class="pane-card">
+      <section class="pane-card workspace-answer" aria-label="作文作答区" tabindex="-1">
         <div class="q-header">
-          <strong>我的作文草稿（${prompt.title || `問題 ${activeWritingIdx + 1}`}）</strong>
-          <button type="button" class="btn btn-sm ${showWritingSample ? 'btn-primary' : ''}" id="toggle-sample-btn">
-            ${showWritingSample ? '隐藏官方解答例与解析' : '查看官方解答例与高分解析'}
-          </button>
+          <label for="writing-textarea"><strong>作文草稿 · ${escapeHtml(prompt.title || `問題 ${activeWritingIdx + 1}`)}</strong></label>
+          ${mode !== 'exam' ? `<button type="button" class="btn btn-sm btn-ghost" id="toggle-sample-btn" aria-expanded="${showWritingSample}">
+            ${showWritingSample ? '收起范文与解析' : '查看范文与解析'}
+          </button>` : '<span class="badge">交卷后可查看范文</span>'}
         </div>
 
-        <textarea class="writing-textarea" id="writing-textarea" placeholder="在此输入日语小论文（建议 400〜500 字）…" ${mode === 'review' ? 'readonly' : ''}>${escapeHtml(draft)}</textarea>
+        <textarea class="writing-textarea" id="writing-textarea" lang="ja" aria-describedby="char-count-label" placeholder="在此输入日语小论文（建议 400〜500 字）…" ${mode === 'review' ? 'readonly' : ''}>${escapeHtml(draft)}</textarea>
 
         <div class="char-meter">
           <div class="char-bar-track">
@@ -570,19 +675,19 @@ export async function renderExamView(
         </div>
 
         ${
-          showWritingSample
+          showWritingSample && mode !== 'exam'
             ? `<div class="explanation-card">
                  <div class="explanation-head">
                    <span class="explanation-title">官方解答例（500字原稿范文）</span>
                  </div>
-                 <div class="jp-passage" style="background:var(--bg-card); padding:14px; border-radius:var(--radius-sm); border:1px solid var(--border); margin-bottom:12px;">
+                 <div class="jp-passage writing-sample" lang="ja">
                    ${formatPassageHtml(prompt.sampleEssay || '暂无官方范文')}
                  </div>
                  ${
                    prompt.chineseGuide
                      ? `<div class="explanation-summary">
                           <strong>中文审题思路与范文解析：</strong><br/>
-                          ${escapeHtml(prompt.chineseGuide).replace(/\n/g, '<br/>')}
+                          ${formatWritingNotes(prompt.chineseGuide)}
                         </div>`
                      : ''
                  }
@@ -644,17 +749,17 @@ export async function renderExamView(
     workspace.className = hasLeftPane ? 'exam-workspace' : 'exam-workspace single-column';
 
     const leftPaneHtml = hasLeftPane
-      ? `<section class="pane-card left-pane">
+      ? `<section class="pane-card left-pane workspace-material" aria-label="${isListeningType ? '听力材料' : '阅读材料'}" tabindex="-1">
           ${
             passage
               ? `<div class="pane-toolbar">
-                   <strong>${escapeHtml(passage.title || '読解本文')}</strong>
+                   <strong lang="ja">${escapeHtml(passage.title || '読解本文')}</strong>
                    <div style="display:flex; gap:6px;">
                      <button type="button" class="btn btn-xs" id="highlight-sel-btn">${icon('highlight', 13)} 高亮选中文字</button>
                      ${passageHighlights[passage.id] ? `<button type="button" class="btn btn-xs btn-ghost" id="clear-hl-btn">清除高亮</button>` : ''}
                    </div>
                  </div>
-                 <div class="jp-passage" id="passage-body">
+                 <div class="jp-passage" id="passage-body" lang="ja">
                    ${passageHighlights[passage.id] || formatPassageHtml(passage.body || '')}
                  </div>
                  ${
@@ -681,12 +786,12 @@ export async function renderExamView(
             isListeningType
               ? `<div class="tts-card">
                    <div class="tts-deck-main">
-                     <button type="button" class="tts-play-circle" id="tts-play-btn" title="播放/暂停听力语音">${icon('play', 18)}</button>
+                     <button type="button" class="tts-play-circle" id="tts-play-btn" aria-label="播放听力朗读" title="播放/暂停听力朗读" ${!tts.supported || !q.script?.length ? 'disabled' : ''}>${icon('play', 18)}</button>
                      <div class="tts-deck-info">
                        <div class="tts-status-row">
                          <span style="display:inline-flex; align-items:center; gap:6px;">
                            <span class="tts-eq" id="tts-eq"><span></span><span></span><span></span><span></span></span>
-                           <span id="tts-status-text">共 ${q.script?.length || 0} 段语音，点击播放</span>
+                           <span id="tts-status-text" aria-live="polite">共 ${q.script?.length || 0} 段语音，点击播放</span>
                          </span>
                        </div>
                        <div class="tts-progress-track">
@@ -694,36 +799,37 @@ export async function renderExamView(
                        </div>
                      </div>
                      <div class="tts-controls-right">
-                       <button type="button" class="btn btn-xs" id="tts-restart-btn" title="重听">${icon('rotateCcw', 13)} 重听</button>
+                       <button type="button" class="btn btn-xs" id="tts-restart-btn" title="重听" ${!tts.supported || !q.script?.length ? 'disabled' : ''}>${icon('rotateCcw', 13)} 重听</button>
                        <div class="speed-pills" role="group" aria-label="语速">
                          ${[0.85, 1, 1.15]
                            .map(
                              (sp) =>
-                               `<button type="button" class="speed-pill ${tts.rate === sp ? 'active' : ''}" data-rate="${sp}">${sp}x</button>`
+                               `<button type="button" class="speed-pill ${tts.rate === sp ? 'active' : ''}" data-rate="${sp}" aria-pressed="${tts.rate === sp}" aria-label="${sp} 倍速">${sp}x</button>`
                            )
                            .join('')}
                        </div>
                        ${
                          mode !== 'exam' || showResult
-                           ? `<button type="button" class="btn btn-xs" id="toggle-script-btn">
+                           ? `<button type="button" class="btn btn-xs" id="toggle-script-btn" aria-expanded="${Boolean(showScriptMap[q.id])}">
                                 ${showScriptMap[q.id] ? `${icon('eyeOff', 13)} 收起原文` : `${icon('eye', 13)} 查看听力原文`}
                               </button>`
                            : `<span class="badge">模考中隐藏原文</span>`
                        }
                      </div>
                    </div>
+                   <p class="tts-source-note">浏览器语音朗读 · 非官方录音</p>
                    ${
                      !tts.hasJapaneseVoice()
-                       ? `<div class="tts-warning">当前浏览器未检测到日语语音引擎（ja-JP），请尝试使用 Edge / Chrome，或直接点击「查看听力原文」阅读文本作答。</div>`
+                       ? `<div class="tts-warning">当前浏览器未检测到日语语音。请检查设备的日语语音设置，或换一个支持日语朗读的浏览器。${mode !== 'exam' ? '也可以展开听力原文阅读。' : '模考期间不展示听力原文。'}</div>`
                        : ''
                    }
                    ${
                      showScriptMap[q.id] && (mode !== 'exam' || showResult)
-                       ? `<div class="script-panel">
+                       ? `<div class="script-panel" lang="ja">
                             ${(q.script || [])
                               .map(
                                 (turn, ti) => `
-                              <div class="script-turn" data-tidx="${ti}">
+                              <div class="script-turn" data-tidx="${ti}" role="button" tabindex="0" aria-label="${escapeAttribute(`从第 ${ti + 1} 段开始朗读`)}">
                                 <span class="script-speaker">${escapeHtml(turn.speaker || '')}</span>
                                 <span>${escapeHtml(turn.text || '')}</span>
                               </div>`
@@ -734,7 +840,7 @@ export async function renderExamView(
                    }
                  </div>
                  <div class="memo-box">
-                   <label style="display:block; font-size:13px; font-weight:600; margin-bottom:6px; color:var(--text-secondary);">メモ（听力笔记草稿区）</label>
+                   <label for="memo-textarea" style="display:block; font-size:13px; font-weight:600; margin-bottom:6px; color:var(--text-secondary);">听力笔记</label>
                    <textarea id="memo-textarea" placeholder="听音频时可在此快速记录关键词、数字、人物关系…">${escapeHtml(memos[q.id] || '')}</textarea>
                  </div>`
               : ''
@@ -743,7 +849,7 @@ export async function renderExamView(
       : '';
 
     const rightPaneHtml = `
-      <section class="pane-card">
+      <section class="pane-card workspace-answer" aria-label="题目与作答" tabindex="-1">
         <div class="q-header">
           <div class="q-badge-group">
             <span class="badge badge-primary">${sec.label}</span>
@@ -752,18 +858,18 @@ export async function renderExamView(
             ${isOmitted ? `<span class="badge badge-warning">官方正解表※未公布</span>` : ''}
           </div>
           <div style="display:flex; gap:6px;">
-            <button type="button" class="btn btn-xs ${flagged ? 'btn-accent' : ''}" id="flag-q-btn">
+            <button type="button" class="btn btn-xs ${flagged ? 'btn-accent' : ''}" id="flag-q-btn" aria-pressed="${flagged}">
               ${icon('flag', 12)} ${flagged ? '已标记待查' : '标记'}
             </button>
-            <button type="button" class="btn btn-xs ${starred ? 'btn-primary' : ''}" id="star-q-btn">
+            <button type="button" class="btn btn-xs ${starred ? 'btn-primary' : ''}" id="star-q-btn" aria-pressed="${starred}">
               ${starred ? icon('starFill', 12) : icon('star', 12)} ${starred ? '已收藏' : '收藏'}
             </button>
           </div>
         </div>
 
-        <div class="q-stem">${formatPassageHtml(q.stem || '')}</div>
+        <div class="q-stem" lang="ja">${formatPassageHtml(q.stem || '')}</div>
 
-        <div class="options-list">
+        <div class="options-list" role="group" aria-label="选择答案">
           ${(q.options || [])
             .map((opt, idx) => {
               const n = idx + 1;
@@ -777,11 +883,12 @@ export async function renderExamView(
               if (elimSet.has(n)) cls += ' eliminated';
               return `
                 <div class="option-row">
-                  <button type="button" class="option-btn ${cls}" data-choice="${n}" ${mode === 'review' ? 'disabled' : ''}>
+                  <button type="button" class="option-btn ${cls}" data-choice="${n}" aria-pressed="${n === userAns}" ${mode === 'review' ? 'disabled' : ''}>
                     <span class="option-num">${n}</span>
-                    <span class="option-text">${escapeHtml(opt)}</span>
+                    <span class="option-text" lang="ja">${escapeHtml(opt)}</span>
+                    ${showResult && n === effectiveCorrect ? `<span class="option-state-label">${isOmitted ? '参考答案' : '正解'}</span>` : showResult && n === userAns ? '<span class="option-state-label">你的答案</span>' : ''}
                   </button>
-                  <button type="button" class="elim-btn ${elimSet.has(n) ? 'active' : ''}" data-elim="${n}" title="划除干扰选项">${icon('x', 14)}</button>
+                  <button type="button" class="elim-btn ${elimSet.has(n) ? 'active' : ''}" data-elim="${n}" aria-pressed="${elimSet.has(n)}" aria-label="${elimSet.has(n) ? '恢复' : '划除'}选项 ${n}" title="${elimSet.has(n) ? '恢复' : '划除'}选项 ${n}">${icon('x', 14)}</button>
                 </div>
               `;
             })
@@ -795,7 +902,7 @@ export async function renderExamView(
           </div>
           ${
             mode === 'practice'
-              ? `<button type="button" class="btn btn-sm btn-primary" id="check-q-btn">
+              ? `<button type="button" class="btn btn-sm btn-primary" id="check-q-btn" aria-expanded="${showResult}">
                    ${showResult ? '收起解析' : '核对本题答案'}
                  </button>`
               : ''
@@ -898,6 +1005,8 @@ export async function renderExamView(
       const progEl = workspace.querySelector('#tts-progress-fill');
       if (playBtn) {
         playBtn.innerHTML = st.state === 'playing' ? icon('pause', 18) : icon('play', 18);
+        playBtn.setAttribute('aria-label', st.state === 'playing' ? '暂停听力朗读' : st.state === 'paused' ? '继续听力朗读' : '播放听力朗读');
+        playBtn.disabled = !st.supported || st.totalTurns === 0;
       }
       if (eqEl) {
         eqEl.classList.toggle('is-playing', st.state === 'playing');
@@ -908,14 +1017,25 @@ export async function renderExamView(
       }
       if (statusText) {
         statusText.textContent =
-          st.state === 'idle'
-            ? `共 ${st.totalTurns} 段语音，点击播放`
-            : `正在朗读第 ${st.currentIndex + 1}/${st.totalTurns} 段（${st.currentSpeaker || '音声'}）`;
+          !st.supported
+            ? '当前浏览器不支持语音朗读'
+            : st.totalTurns === 0
+            ? '本题暂无朗读材料'
+            : st.state === 'idle'
+            ? `共 ${st.totalTurns} 段 · 点击播放`
+            : `${st.state === 'paused' ? '已暂停' : '正在朗读'} · 第 ${st.currentIndex + 1}/${st.totalTurns} 段`;
       }
       workspace.querySelectorAll('.script-turn').forEach((el) => {
         el.classList.toggle('active', st.state !== 'idle' && Number(el.dataset.tidx) === st.currentIndex);
       });
     };
+    tts.onStateChange({
+      supported: tts.supported,
+      state: tts.state,
+      currentIndex: tts.currentIndex,
+      totalTurns: tts.script.length,
+      currentSpeaker: tts.script[tts.currentIndex]?.speaker || '',
+    });
 
     workspace.querySelector('#tts-play-btn')?.addEventListener('click', () => {
       if (tts.state === 'playing') tts.pause();
@@ -925,7 +1045,10 @@ export async function renderExamView(
     workspace.querySelectorAll('[data-rate]').forEach((btn) => {
       btn.addEventListener('click', () => {
         tts.setRate(Number(btn.dataset.rate));
-        workspace.querySelectorAll('[data-rate]').forEach((b) => b.classList.toggle('active', b === btn));
+        workspace.querySelectorAll('[data-rate]').forEach((b) => {
+          b.classList.toggle('active', b === btn);
+          b.setAttribute('aria-pressed', String(b === btn));
+        });
       });
     });
     workspace.querySelector('#toggle-script-btn')?.addEventListener('click', () => {
@@ -935,6 +1058,12 @@ export async function renderExamView(
     workspace.querySelectorAll('.script-turn').forEach((el) => {
       el.addEventListener('click', () => {
         tts.jumpTo(Number(el.dataset.tidx));
+      });
+      el.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          tts.jumpTo(Number(el.dataset.tidx));
+        }
       });
     });
 
@@ -1025,19 +1154,19 @@ export async function renderExamView(
 
     workspace.className = 'exam-workspace';
     workspace.innerHTML = `
-      <section class="pane-card left-pane">
+      <section class="pane-card left-pane workspace-material" aria-label="数学题目" tabindex="-1">
         <div class="pane-toolbar">
           <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-            <strong>${escapeHtml(prob.title || prob.id)}</strong>
+            <strong lang="ja">${escapeHtml(prob.title || prob.id)}</strong>
             ${prob.topic ? `<span class="badge badge-primary">${escapeHtml(prob.topic)}</span>` : ''}
           </div>
           <div style="display:flex; gap:6px;">
-            <button type="button" class="btn btn-xs ${flagged ? 'btn-accent' : ''}" id="math-flag-btn">${icon('flag', 12)} ${flagged ? '已标记' : '标记'}</button>
-            <button type="button" class="btn btn-xs ${starred ? 'btn-primary' : ''}" id="math-star-btn">${starred ? icon('starFill', 12) : icon('star', 12)} ${starred ? '已收藏' : '收藏'}</button>
+            <button type="button" class="btn btn-xs ${flagged ? 'btn-accent' : ''}" id="math-flag-btn" aria-pressed="${flagged}">${icon('flag', 12)} ${flagged ? '已标记' : '标记'}</button>
+            <button type="button" class="btn btn-xs ${starred ? 'btn-primary' : ''}" id="math-star-btn" aria-pressed="${starred}">${starred ? icon('starFill', 12) : icon('star', 12)} ${starred ? '已收藏' : '收藏'}</button>
           </div>
         </div>
 
-        <div class="math-stem" id="math-stem-el">
+        <div class="math-stem" id="math-stem-el" lang="ja">
           ${formatMathStemHtml(prob.stem || '', slotValues)}
         </div>
 
@@ -1051,7 +1180,7 @@ export async function renderExamView(
         }
       </section>
 
-      <section class="pane-card">
+      <section class="pane-card workspace-answer" aria-label="数学作答区" tabindex="-1">
         <div id="math-pad-mount"></div>
 
         <div class="q-nav-footer">
@@ -1061,7 +1190,7 @@ export async function renderExamView(
           </div>
           ${
             mode === 'practice'
-              ? `<button type="button" class="btn btn-sm btn-primary" id="math-check-btn">
+              ? `<button type="button" class="btn btn-sm btn-primary" id="math-check-btn" aria-expanded="${showResult}">
                    ${showResult ? '收起解析' : '核对本题答案'}
                  </button>`
               : ''
@@ -1118,7 +1247,7 @@ export async function renderExamView(
         persistProgress();
         const cnt = getProgressCounts();
         const omrBtn = root.querySelector('#open-omr-btn');
-        if (omrBtn) omrBtn.innerHTML = `${icon('grid', 14)} 答题卡 (${cnt.answered}/${cnt.total})`;
+        if (omrBtn) omrBtn.innerHTML = `${icon('grid', 14)} 答题卡 <span>${cnt.answered}/${cnt.total}</span>`;
       },
     });
 
@@ -1171,9 +1300,41 @@ export async function renderExamView(
 
   // Global keyboard shortcuts (1-4 select choice in Japanese; Left/Right navigate)
   const onKeyDown = (e) => {
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+    // A higher dialog owns keyboard input, including the event that closes it.
+    // Checking the original target also works when its listener already hid it.
+    if (e.target?.closest?.('#search-modal, #lightbox-modal')) return;
+    const upperDialogOpen = ['search-modal', 'lightbox-modal'].some((id) => {
+      const modal = document.getElementById(id);
+      return modal && !modal.hidden;
+    });
+    if (upperDialogOpen) return;
+    if (omrOpen) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeOMRDrawer();
+      } else if (e.key === 'Tab') {
+        const controls = [...root.querySelectorAll('#omr-drawer button:not(:disabled)')];
+        const first = controls[0];
+        const last = controls[controls.length - 1];
+        if (e.shiftKey && (document.activeElement === first || !root.querySelector('#omr-drawer').contains(document.activeElement))) {
+          e.preventDefault();
+          last?.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first?.focus();
+        }
+      }
+      return;
+    }
+    if (e.key === 'Escape' && root.querySelector('.exam-settings')?.open) {
+      root.querySelector('.exam-settings').open = false;
+      settingsOpen = false;
+      root.querySelector('.exam-settings summary')?.focus();
+      return;
+    }
     const tag = document.activeElement?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-    if (omrOpen) return;
 
     const sec = getCurrentSection();
     if (!isMath && sec.key !== 'writing' && mode !== 'review' && ['1', '2', '3', '4'].includes(e.key)) {
