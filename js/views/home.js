@@ -1,8 +1,9 @@
 /**
- * Home Lobby Dashboard View (Modern Tokyo Editorial + Integrated Search)
+ * Exam catalogue: browse by year, resume a saved session, and search real questions.
  */
 
 import { icon } from '../icons.js';
+import { formatDuration } from '../exam-engine.js';
 import {
   getAllInProgress,
   getBookmarks,
@@ -14,292 +15,302 @@ import {
 
 const HOT_KEYWORDS = ['心理学', '環境', '行動経済学', 'ロボット', '記述'];
 
-export function renderHomeView(root, { manifest, navigate, applyPrefs, openSearch }) {
-  const history = getHistory();
-  const inProgress = getAllInProgress();
-  const wrongbook = getWrongbook();
-  const bookmarks = getBookmarks();
-  const activeWrongCount = Object.values(wrongbook).filter((w) => !w.mastered).length;
-  const bookmarkCount = Object.keys(bookmarks).length;
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (character) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  }[character]));
+}
 
+function savedTimeLabel(value) {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return '';
+  return `${date.toLocaleString('zh-CN', {
+    month: 'numeric',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  })} 保存`;
+}
+
+export function renderHomeView(root, { manifest, navigate, applyPrefs, openSearch }) {
+  const allExams = manifest.exams || [];
+  const allYears = Array.from(new Set(allExams.map((exam) => exam.year))).sort((a, b) => b - a);
   let subjectFilter = 'all';
   let yearFilter = 'all';
+  let roadmapOpen = false;
+  let searchQuery = '';
 
-  const allYears = Array.from(new Set((manifest.exams || []).map((e) => e.year))).sort((a, b) => b - a);
-
-  const render = () => {
+  const render = (focusSelector) => {
     const prefs = getPrefs();
-    const exams = (manifest.exams || []).filter((ex) => {
-      if (subjectFilter !== 'all' && ex.subject !== subjectFilter) return false;
-      if (yearFilter !== 'all' && String(ex.year) !== yearFilter) return false;
-      return true;
-    });
+    const examHistory = getHistory().filter((attempt) => attempt.mode === 'exam');
+    const inProgress = getAllInProgress();
+    const activeWrongCount = Object.values(getWrongbook()).filter((entry) => !entry.mastered).length;
+    const bookmarkCount = Object.keys(getBookmarks()).length;
+    const exams = allExams.filter((exam) => (
+      (subjectFilter === 'all' || exam.subject === subjectFilter)
+      && (yearFilter === 'all' || String(exam.year) === yearFilter)
+    ));
 
-    const bestScoreByExam = {};
-    for (const h of history) {
-      if (bestScoreByExam[h.examId] == null || h.scaledScore > bestScoreByExam[h.examId]) {
-        bestScoreByExam[h.examId] = h.scaledScore;
+    const bestAttemptByExam = new Map();
+    for (const attempt of examHistory) {
+      if (!Number.isFinite(attempt.scaledScore)) continue;
+      const current = bestAttemptByExam.get(attempt.examId);
+      if (!current || attempt.scaledScore > current.scaledScore) {
+        bestAttemptByExam.set(attempt.examId, attempt);
       }
     }
+
+    // Only offer sessions belonging to a current paper and a supported answer mode.
+    const savedSessions = allExams.flatMap((exam) => (
+      ['exam', 'practice'].flatMap((mode) => {
+        const progress = inProgress[`${exam.id}::${mode}`];
+        return progress && typeof progress === 'object' ? [{ exam, mode, progress }] : [];
+      })
+    )).sort((a, b) => (
+      (Date.parse(b.progress.updatedAt) || 0) - (Date.parse(a.progress.updatedAt) || 0)
+    ));
+    const latestSession = savedSessions[0];
+
+    const renderExamRow = (exam) => {
+      const examProgress = inProgress[`${exam.id}::exam`];
+      const practiceProgress = inProgress[`${exam.id}::practice`];
+      const best = bestAttemptByExam.get(exam.id);
+      const isMath = exam.subject === 'math1';
+      const isReadingOnly = !isMath && exam.hasListening === false;
+      const maxScore = best && Number.isFinite(best.scaledMax) && best.scaledMax > 0
+        ? best.scaledMax
+        : (isMath || isReadingOnly ? 200 : 400);
+      const summary = (exam.summaryBadges || []).filter((text) => (
+        !(exam.beta && /beta/i.test(text))
+        && !(isReadingOnly && /不含听力/.test(text))
+      ));
+
+      return `
+        <article class="catalog-row" aria-label="${escapeHtml(exam.title)}">
+          <div class="catalog-row-main">
+            <div class="catalog-row-heading">
+              <h3 class="catalog-row-title">
+                <span lang="ja">第${escapeHtml(exam.session)}回</span>
+                <span class="catalog-subject">${isMath ? '文科数学 <span lang="ja">コース1</span>' : '<span lang="ja">日本語</span>'}</span>
+              </h3>
+              <div class="catalog-limits">
+                ${exam.beta ? '<span class="badge badge-warning">Beta 测试版</span>' : ''}
+                ${isReadingOnly ? '<span class="badge">不含听力 · 缺少原文</span>' : ''}
+                ${!isMath && exam.hasListening === true ? '<span class="badge">含听力 · 语音朗读</span>' : ''}
+              </div>
+            </div>
+            <div class="catalog-row-meta">
+              <span>${escapeHtml(exam.durationMinutes)} 分钟</span>
+              ${summary.map((text) => `<span${/[読聴]|記述|大問|コース/.test(text) ? ' lang="ja"' : ''}>${escapeHtml(text)}</span>`).join('')}
+            </div>
+            <div class="catalog-row-status">
+              ${best
+                ? `最高模考估算分 <strong>${escapeHtml(best.scaledScore)} <span>/ ${escapeHtml(maxScore)}</span></strong>`
+                : '尚未完成模考'}
+            </div>
+          </div>
+          <div class="catalog-row-actions">
+            <button type="button" class="btn btn-sm start-exam-btn" data-exam="${escapeHtml(exam.id)}" data-mode="exam" aria-label="${escapeHtml(exam.title)}，${examProgress ? '继续模考' : '开始模考'}">
+              ${examProgress ? '继续模考' : '开始模考'} ${icon('arrowRight', 14)}
+            </button>
+            <button type="button" class="btn btn-sm btn-ghost start-practice-btn" data-exam="${escapeHtml(exam.id)}" data-mode="practice" aria-label="${escapeHtml(exam.title)}，${practiceProgress ? '继续练习' : '刷题练习'}">
+              ${practiceProgress ? '继续练习' : '刷题练习'}
+            </button>
+          </div>
+        </article>
+      `;
+    };
 
     root.innerHTML = `
       <header class="top-nav">
         <div class="top-nav-inner">
-          <div class="brand" id="brand-home">
-            <div class="brand-mark">EJU</div>
+          <a class="brand" id="brand-home" href="#/" aria-label="EJU，返回试卷目录">
+            <span class="brand-mark">EJU</span>
             <div>
-              <div class="brand-title">日本留学試験 · 在线模拟考试</div>
-              <div class="brand-sub">真题机考 · 听力朗读 · 逐题精讲解析</div>
+              <div class="brand-title" lang="ja">日本留学試験</div>
+              <div class="brand-sub">真题练习与复盘</div>
             </div>
-          </div>
-
-          <div class="nav-actions">
-            <button type="button" class="nav-search-trigger" id="nav-open-search">
-              <span class="nav-search-trigger-left">${icon('search', 15)} <span>搜索真题、词汇、考点…</span></span>
-              <kbd class="kbd-tag">Ctrl K</kbd>
+          </a>
+          <nav class="nav-actions" aria-label="学习工具">
+            <button type="button" class="nav-search-trigger" id="nav-open-search" title="搜索全部试卷（Ctrl 或 ⌘ + K）">
+              <span class="nav-search-trigger-left">${icon('search', 15)} <span>搜索</span></span>
+              <kbd class="kbd-tag">⌘ / Ctrl K</kbd>
             </button>
-            <button type="button" class="btn btn-sm" id="nav-wrongbook">
+            <button type="button" class="btn btn-sm btn-ghost" id="nav-wrongbook">
               ${icon('book', 15)} 错题本 ${activeWrongCount > 0 ? `<span class="badge badge-danger">${activeWrongCount}</span>` : ''}
             </button>
-            <button type="button" class="btn btn-sm" id="nav-bookmarks">
-              ${icon('bookmark', 15)} 收藏与记录 ${bookmarkCount > 0 ? `<span class="badge badge-primary">${bookmarkCount}</span>` : ''}
+            <button type="button" class="btn btn-sm btn-ghost" id="nav-bookmarks">
+              ${icon('bookmark', 15)} 收藏 ${bookmarkCount > 0 ? `<span class="badge badge-primary">${bookmarkCount}</span>` : ''}
             </button>
-            <button type="button" class="btn btn-sm" id="toggle-theme-btn" title="切换深色/浅色主题">
+            <button type="button" class="btn btn-sm btn-ghost" id="toggle-theme-btn" aria-label="切换为${prefs.theme === 'dark' ? '浅色' : '深色'}主题">
               ${prefs.theme === 'dark' ? `${icon('sun', 15)} 浅色` : `${icon('moon', 15)} 深色`}
             </button>
-          </div>
+          </nav>
         </div>
       </header>
 
-      <main class="container">
-        <section class="hero-banner">
-          <div class="hero-text">
-            <span class="hero-eyebrow">${icon('sparkles', 13)} 2019–2023 真题已校对官方正解表</span>
-            <h1>EJU 历年真题全真模拟考场</h1>
-            <p>
-              收录 ${manifest.exams?.length || 0} 套真题试卷（聚焦日本語全科机考 + 文科数学 Beta），支持「模拟考试」与「逐题刷题」双模式、日语听力语音朗读及中文精细解析。
-            </p>
-
-            <form class="hero-search-form" id="hero-search-form">
-              <span style="color:var(--text-muted); display:grid; place-items:center;">${icon('search', 17)}</span>
-              <input type="text" id="hero-search-input" placeholder="输入日文原文、中文考点、词汇或年份直达对应真题…" autocomplete="off" />
-              <button type="submit" class="btn btn-primary btn-sm">全库检索</button>
-            </form>
-
-            <div class="hero-hot-row">
-              <span>热门词条：</span>
-              ${HOT_KEYWORDS.map((kw) => `<button type="button" class="hot-chip" data-hot="${kw}">${kw}</button>`).join('')}
+      <main class="container home-page">
+        <section class="home-heading" aria-labelledby="home-title">
+          <div class="home-kicker"><span lang="ja">過去問</span> / 试卷目录</div>
+          <div class="home-title-row">
+            <h1 id="home-title">历年真题</h1>
+            <div class="home-summary" aria-label="学习概况">
+              <span><strong>${allExams.length}</strong> 套试卷</span>
+              <button type="button" class="home-stat-link" id="home-history"><strong>${examHistory.length}</strong> 次模考完成</button>
+              <span><strong>${activeWrongCount}</strong> 道待复习错题</span>
             </div>
           </div>
+          <p class="home-description">按年份选卷，限时模考或逐题练习。作答与复习记录自动保存在当前设备。</p>
+        </section>
 
-          <div class="stats-strip">
-            <div class="stat-pill">
-              <div class="stat-icon">${icon('layers', 16)}</div>
-              <span class="val">${manifest.exams?.length || 0}</span>
-              <span class="lbl">套真题试卷</span>
+        ${latestSession ? `
+          <section class="home-resume" aria-labelledby="resume-title">
+            <div class="home-resume-copy">
+              <span class="home-resume-label">上次学到这里</span>
+              <h2 id="resume-title">${escapeHtml(latestSession.exam.year)} · <span lang="ja">第${escapeHtml(latestSession.exam.session)}回</span> · ${latestSession.exam.subject === 'math1' ? '文科数学' : '<span lang="ja">日本語</span>'}</h2>
+              <div class="home-resume-meta">
+                <span>${latestSession.mode === 'exam' ? '模拟考试' : '刷题练习'}</span>
+                <span>已用 ${formatDuration(Number(latestSession.progress.elapsedSeconds) || 0)}</span>
+                ${savedTimeLabel(latestSession.progress.updatedAt) ? `<span>${escapeHtml(savedTimeLabel(latestSession.progress.updatedAt))}</span>` : ''}
+              </div>
             </div>
-            <div class="stat-pill">
-              <div class="stat-icon">${icon('award', 16)}</div>
-              <span class="val">${history.length}</span>
-              <span class="lbl">已完成模考</span>
-            </div>
-            <div class="stat-pill">
-              <div class="stat-icon">${icon('flag', 16)}</div>
-              <span class="val">${activeWrongCount}</span>
-              <span class="lbl">待攻克错题</span>
-            </div>
+            <button type="button" class="btn btn-primary resume-btn" data-exam="${escapeHtml(latestSession.exam.id)}" data-mode="${latestSession.mode}">
+              继续${latestSession.mode === 'exam' ? '模考' : '练习'} ${icon('arrowRight', 16)}
+            </button>
+          </section>
+        ` : ''}
+
+        <section class="home-search" aria-label="全库检索">
+          <form class="home-search-form" id="home-search-form" role="search">
+            ${icon('search', 18)}
+            <input type="search" id="home-search-input" value="${escapeHtml(searchQuery)}" aria-label="搜索题目、词汇或考点" placeholder="搜索题目、词汇或考点…" autocomplete="off" />
+            <button type="submit" class="btn btn-sm btn-ghost">全库检索 ${icon('arrowRight', 14)}</button>
+          </form>
+          <div class="home-search-hints">
+            <span>试试：</span>
+            ${HOT_KEYWORDS.map((keyword) => `<button type="button" class="home-hot-link" data-hot="${escapeHtml(keyword)}" lang="ja">${escapeHtml(keyword)}</button>`).join('')}
           </div>
         </section>
 
-        <div class="filter-bar">
-          <div class="filter-left">
-            <div class="pill-tabs" role="tablist" aria-label="科目筛选">
-              <button type="button" class="pill-tab ${subjectFilter === 'all' ? 'active' : ''}" data-filter="all">全部试卷</button>
-              <button type="button" class="pill-tab ${subjectFilter === 'japanese' ? 'active' : ''}" data-filter="japanese">日本語</button>
-              <button type="button" class="pill-tab ${subjectFilter === 'math1' ? 'active' : ''}" data-filter="math1">文科数学 (Beta)</button>
-            </div>
-
-            <div class="year-pills" aria-label="年份筛选">
-              <button type="button" class="year-pill ${yearFilter === 'all' ? 'active' : ''}" data-year="all">全部年份</button>
-              ${allYears
-                .map(
-                  (y) =>
-                    `<button type="button" class="year-pill ${yearFilter === String(y) ? 'active' : ''}" data-year="${y}">${y}</button>`
-                )
-                .join('')}
-            </div>
+        <div class="home-toolbar">
+          <div class="pill-tabs" role="group" aria-label="科目筛选">
+            <button type="button" class="pill-tab ${subjectFilter === 'all' ? 'active' : ''}" data-filter="all" aria-pressed="${subjectFilter === 'all'}">全部试卷</button>
+            <button type="button" class="pill-tab ${subjectFilter === 'japanese' ? 'active' : ''}" data-filter="japanese" aria-pressed="${subjectFilter === 'japanese'}" lang="ja">日本語</button>
+            <button type="button" class="pill-tab ${subjectFilter === 'math1' ? 'active' : ''}" data-filter="math1" aria-pressed="${subjectFilter === 'math1'}">文科数学</button>
           </div>
-
-          <span class="badge">${icon('check', 13)} 本地自动保存作答与错题</span>
+          <div class="home-year-filter">
+            <label for="home-year">年份</label>
+            <select id="home-year">
+              <option value="all" ${yearFilter === 'all' ? 'selected' : ''}>全部年份</option>
+              ${allYears.map((year) => `<option value="${escapeHtml(year)}" ${yearFilter === String(year) ? 'selected' : ''}>${escapeHtml(year)} 年</option>`).join('')}
+            </select>
+          </div>
+          <span class="home-save-note" role="status">${exams.length} 套试卷${subjectFilter !== 'all' || yearFilter !== 'all' ? '符合筛选' : ' · 本地自动保存'}</span>
         </div>
 
-        <section class="exam-grid">
-          ${
-            exams.length === 0
-              ? `<div class="empty-state" style="grid-column:1/-1;"><p>当前筛选条件下没有试卷。</p></div>`
-              : exams
-                  .map((ex) => {
-                    const examProgress = inProgress[`${ex.id}::exam`];
-                    const practiceProgress = inProgress[`${ex.id}::practice`];
-                    const resumeTarget = examProgress || practiceProgress;
-                    const bestScore = bestScoreByExam[ex.id];
-                    const isMath = ex.subject === 'math1';
-                    const isReadingOnly = !isMath && ex.hasListening === false;
-                    const maxScore = isMath || isReadingOnly ? 200 : 400;
-                    const scorePct = bestScore != null ? Math.min(100, Math.round((bestScore / maxScore) * 100)) : 0;
-                    const cardTone = isMath ? 'is-beta-math' : isReadingOnly ? 'is-reading-jp' : 'is-full-jp';
-
-                    return `
-                      <article class="exam-card ${cardTone}">
-                        <div class="card-year-watermark">${ex.year}</div>
-                        <div class="exam-card-head">
-                          <div>
-                            <div class="exam-card-badges">
-                              <span class="badge ${isMath ? 'badge-accent' : isReadingOnly ? 'badge-teal' : 'badge-primary'}">
-                                ${isMath ? `${icon('calculator', 12)} 文科数学 · コース1` : `${icon('book', 12)} 日本語`}
-                              </span>
-                              ${ex.beta ? `<span class="badge badge-warning">Beta 测试版</span>` : ''}
-                              ${isReadingOnly ? `<span class="badge">不含听力</span>` : ''}
-                            </div>
-                            <h2 class="exam-card-title">${ex.title}</h2>
-                          </div>
-                          <span class="badge">${icon('clock', 12)} ${ex.durationMinutes} 分钟</span>
-                        </div>
-
-                        <div class="exam-card-meta">
-                          ${(ex.summaryBadges || []).map((b) => `<span class="meta-chip">${b}</span>`).join('')}
-                        </div>
-
-                        <div class="exam-card-stats">
-                          <div class="exam-card-stats-row">
-                            <span style="color:var(--text-secondary);">最高模考换算分</span>
-                            <strong>${bestScore != null ? `${bestScore} / ${maxScore}` : '尚未完成模考'}</strong>
-                          </div>
-                          <div class="exam-card-bar">
-                            <div class="exam-card-bar-fill" style="width:${scorePct}%"></div>
-                          </div>
-                        </div>
-
-                        <div class="exam-card-actions">
-                          ${
-                            resumeTarget
-                              ? `<button type="button" class="btn btn-accent resume-btn" data-exam="${ex.id}" data-mode="${resumeTarget.mode}">
-                                   ${icon('play', 14)} 继续上次${resumeTarget.mode === 'exam' ? '模考' : '刷题'}
-                                 </button>`
-                              : ''
-                          }
-                          <button type="button" class="btn btn-primary start-exam-btn" data-exam="${ex.id}" data-mode="exam">
-                            开始模考
-                          </button>
-                          <button type="button" class="btn start-practice-btn" data-exam="${ex.id}" data-mode="practice">
-                            刷题练习
-                          </button>
-                        </div>
-                      </article>
-                    `;
-                  })
-                  .join('')
-          }
+        <section class="home-catalog" aria-label="按年份排列的试卷">
+          ${exams.length === 0
+            ? '<div class="empty-state"><p>当前科目与年份下没有试卷。请选择其他年份或全部试卷。</p></div>'
+            : allYears.map((year) => {
+              const yearExams = exams.filter((exam) => exam.year === year).sort((a, b) => (
+                b.session - a.session || (a.subject === b.subject ? 0 : a.subject === 'japanese' ? -1 : 1)
+              ));
+              if (!yearExams.length) return '';
+              return `
+                <section class="catalog-year" aria-labelledby="catalog-year-${escapeHtml(year)}">
+                  <div class="catalog-year-label">
+                    <h2 id="catalog-year-${escapeHtml(year)}">${escapeHtml(year)}</h2>
+                    <span class="catalog-year-count">${yearExams.length} 套试卷</span>
+                  </div>
+                  <div class="catalog-year-items">${yearExams.map(renderExamRow).join('')}</div>
+                </section>
+              `;
+            }).join('')}
         </section>
 
-        <section class="roadmap-section" aria-label="未来更新计划">
-          <div class="roadmap-header">
-            <div>
-              <h2>${icon('sparkles', 18)} 未来更新计划 · Roadmap</h2>
-              <p>当前版本优先打磨「日本語」全真模考体验，数学保持 Beta 测试，后续将持续迭代以下内容：</p>
-            </div>
-            <span class="badge badge-primary">持续开源更新</span>
-          </div>
-
-          <div class="roadmap-grid">
-            <article class="roadmap-card">
-              <div class="roadmap-card-top">
-                <div class="roadmap-icon">${icon('book', 16)}</div>
-                <span class="badge badge-success">进行中</span>
-              </div>
+        <details class="home-roadmap" ${roadmapOpen ? 'open' : ''}>
+          <summary><span>后续更新</span><span class="home-roadmap-caption">题库与功能计划</span>${icon('chevronRight', 16)}</summary>
+          <p class="home-roadmap-intro">当前版本优先打磨「<span lang="ja">日本語</span>」全真模考体验，数学保持 Beta 测试，后续将持续迭代以下内容。项目持续开源更新。</p>
+          <div class="home-roadmap-list">
+            <article class="home-roadmap-item">
+              <span class="badge badge-success">进行中</span>
               <h3>扩充更多日语历年真题</h3>
               <p>继续收录 2015–2018、2024 及最新回次 EJU 日本语过去问，并逐步补齐部分年份缺失的听力原文脚本与官方解答例。</p>
             </article>
-
-            <article class="roadmap-card">
-              <div class="roadmap-card-top">
-                <div class="roadmap-icon">${icon('layers', 16)}</div>
-                <span class="badge badge-primary">计划中</span>
-              </div>
-              <h3>按考点专项组卷 & 生词本</h3>
-              <p>支持按「内容一致」「主張・要旨」「行動経済学」等标签随机抽取专项练习卷，并一键将解析重点词收入个人日语生词本。</p>
+            <article class="home-roadmap-item">
+              <span class="badge badge-primary">计划中</span>
+              <h3>按考点专项组卷 &amp; 生词本</h3>
+              <p>支持按「内容一致」「<span lang="ja">主張・要旨</span>」「<span lang="ja">行動経済学</span>」等标签随机抽取专项练习卷，并一键将解析重点词收入个人日语生词本。</p>
             </article>
-
-            <article class="roadmap-card">
-              <div class="roadmap-card-top">
-                <div class="roadmap-icon">${icon('calculator', 16)}</div>
-                <span class="badge badge-warning">计划中</span>
-              </div>
+            <article class="home-roadmap-item">
+              <span class="badge badge-warning">计划中</span>
               <h3>拓展数学 / 文综 / 理综题库</h3>
-              <p>待日语题库稳定后，将文科数学从 Beta 升级为多套真题，并陆续加入総合科目（文综）与理科数学（コース2）/ 物理化学生物。</p>
+              <p>待日语题库稳定后，将文科数学从 Beta 升级为多套真题，并陆续加入<span lang="ja">総合科目</span>（文综）与理科数学（<span lang="ja">コース2</span>）/ 物理化学生物。</p>
             </article>
-
-            <article class="roadmap-card">
-              <div class="roadmap-card-top">
-                <div class="roadmap-icon">${icon('award', 16)}</div>
-                <span class="badge">探索中</span>
-              </div>
+            <article class="home-roadmap-item">
+              <span class="badge">探索中</span>
               <h3>成绩趋势曲线与模考复盘统计</h3>
-              <p>基于多次模考记录绘制読解、聴読解、聴解各分项正确率趋势图，直观追踪薄弱题型与提分进度。</p>
+              <p>基于多次模考记录绘制<span lang="ja">読解、聴読解、聴解</span>各分项正确率趋势图，直观追踪薄弱题型与提分进度。</p>
             </article>
           </div>
-        </section>
+        </details>
 
         <footer class="site-footer">
-          <span>EJU 日本留学試験 · 历年真题在线模拟考试系统</span>
-          <span>·</span>
-          <a href="https://github.com/yingluom/eju-mock-exam" target="_blank" rel="noopener noreferrer">GitHub 开源仓库</a>
+          <span>EJU <span lang="ja">日本留学試験</span> · 历年真题在线模拟考试系统</span>
+          <a href="https://github.com/yingluom/eju-mock-exam" target="_blank" rel="noopener noreferrer">GitHub 开源仓库 ${icon('arrowRight', 12)}</a>
         </footer>
       </main>
     `;
 
-    root.querySelector('#brand-home')?.addEventListener('click', () => navigate('#/'));
+    root.querySelector('#brand-home')?.addEventListener('click', (event) => {
+      event.preventDefault();
+      navigate('#/');
+    });
     root.querySelector('#nav-open-search')?.addEventListener('click', () => openSearch(''));
     root.querySelector('#nav-wrongbook')?.addEventListener('click', () => navigate('#/wrongbook?tab=wrong'));
-    root.querySelector('#nav-bookmarks')?.addEventListener('click', () => navigate('#/wrongbook?tab=history'));
+    root.querySelector('#nav-bookmarks')?.addEventListener('click', () => navigate('#/wrongbook?tab=bookmarks'));
+    root.querySelector('#home-history')?.addEventListener('click', () => navigate('#/wrongbook?tab=history'));
     root.querySelector('#toggle-theme-btn')?.addEventListener('click', () => {
-      const nextTheme = getPrefs().theme === 'dark' ? 'light' : 'dark';
-      savePrefs({ theme: nextTheme });
+      savePrefs({ theme: getPrefs().theme === 'dark' ? 'light' : 'dark' });
       applyPrefs();
-      render();
+      render('#toggle-theme-btn');
     });
 
-    root.querySelector('#hero-search-form')?.addEventListener('submit', (e) => {
-      e.preventDefault();
-      const val = root.querySelector('#hero-search-input')?.value || '';
-      openSearch(val);
+    root.querySelector('#home-search-input')?.addEventListener('input', (event) => {
+      searchQuery = event.target.value;
     });
-
-    root.querySelectorAll('[data-hot]').forEach((btn) => {
-      btn.addEventListener('click', () => openSearch(btn.dataset.hot));
+    root.querySelector('#home-search-form')?.addEventListener('submit', (event) => {
+      event.preventDefault();
+      openSearch(searchQuery.trim());
     });
-
-    root.querySelectorAll('[data-filter]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        subjectFilter = btn.dataset.filter;
-        render();
+    root.querySelectorAll('[data-hot]').forEach((button) => {
+      button.addEventListener('click', () => openSearch(button.dataset.hot));
+    });
+    root.querySelectorAll('[data-filter]').forEach((button) => {
+      button.addEventListener('click', () => {
+        subjectFilter = button.dataset.filter;
+        render(`[data-filter="${subjectFilter}"]`);
       });
     });
-
-    root.querySelectorAll('[data-year]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        yearFilter = btn.dataset.year;
-        render();
-      });
+    root.querySelector('#home-year')?.addEventListener('change', (event) => {
+      yearFilter = event.target.value;
+      render('#home-year');
+    });
+    root.querySelector('.home-roadmap')?.addEventListener('toggle', (event) => {
+      roadmapOpen = event.target.open;
     });
 
-    root.querySelectorAll('.start-exam-btn, .start-practice-btn, .resume-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const examId = btn.dataset.exam;
-        const mode = btn.dataset.mode;
-        navigate(`#/exam/${examId}?mode=${mode}`);
+    root.querySelectorAll('.start-exam-btn, .start-practice-btn, .resume-btn').forEach((button) => {
+      button.addEventListener('click', () => {
+        navigate(`#/exam/${encodeURIComponent(button.dataset.exam)}?mode=${button.dataset.mode}`);
       });
     });
+    if (focusSelector) root.querySelector(focusSelector)?.focus({ preventScroll: true });
   };
 
   render();
