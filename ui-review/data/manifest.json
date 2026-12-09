@@ -1,0 +1,137 @@
+{
+  "version": 1,
+  "exams": [
+    {
+      "id": "jp-2023-2",
+      "title": "2023年度 第2回 日本語",
+      "year": 2023,
+      "session": 2,
+      "subject": "japanese",
+      "hasListening": true,
+      "durationMinutes": 125,
+      "summaryBadges": [
+        "記述 2題",
+        "読解 25題",
+        "聴読解 12題",
+        "聴解 15題"
+      ]
+    },
+    {
+      "id": "jp-2023-1",
+      "title": "2023年度 第1回 日本語",
+      "year": 2023,
+      "session": 1,
+      "subject": "japanese",
+      "hasListening": false,
+      "durationMinutes": 70,
+      "summaryBadges": [
+        "記述 2題",
+        "読解 25題",
+        "原PDF不含听力原文"
+      ]
+    },
+    {
+      "id": "jp-2022-2",
+      "title": "2022年度 第2回 日本語",
+      "year": 2022,
+      "session": 2,
+      "subject": "japanese",
+      "hasListening": false,
+      "durationMinutes": 70,
+      "summaryBadges": [
+        "記述 2題",
+        "読解 25題",
+        "原PDF不含听力原文"
+      ]
+    },
+    {
+      "id": "jp-2022-1",
+      "title": "2022年度 第1回 日本語",
+      "year": 2022,
+      "session": 1,
+      "subject": "japanese",
+      "hasListening": true,
+      "durationMinutes": 125,
+      "summaryBadges": [
+        "記述 2題",
+        "読解 25題",
+        "聴読解 12題",
+        "聴解 15題"
+      ]
+    },
+    {
+      "id": "jp-2021-2",
+      "title": "2021年度 第2回 日本語",
+      "year": 2021,
+      "session": 2,
+      "subject": "japanese",
+      "hasListening": true,
+      "durationMinutes": 125,
+      "summaryBadges": [
+        "記述 2題",
+        "読解 25題",
+        "聴読解 12題",
+        "聴解 15題"
+      ]
+    },
+    {
+      "id": "jp-2021-1",
+      "title": "2021年度 第1回 日本語",
+      "year": 2021,
+      "session": 1,
+      "subject": "japanese",
+      "hasListening": true,
+      "durationMinutes": 125,
+      "summaryBadges": [
+        "記述 2題",
+        "読解 25題",
+        "聴読解 12題",
+        "聴解 15題"
+      ]
+    },
+    {
+      "id": "jp-2020-2",
+      "title": "2020年度 第2回 日本語",
+      "year": 2020,
+      "session": 2,
+      "subject": "japanese",
+      "hasListening": true,
+      "durationMinutes": 125,
+      "summaryBadges": [
+        "記述 2題",
+        "読解 25題",
+        "聴読解 12題",
+        "聴解 15題"
+      ]
+    },
+    {
+      "id": "jp-2019-1",
+      "title": "2019年度 第1回 日本語",
+      "year": 2019,
+      "session": 1,
+      "subject": "japanese",
+      "hasListening": true,
+      "durationMinutes": 125,
+      "summaryBadges": [
+        "記述 2題",
+        "読解 25題",
+        "聴読解 12題",
+        "聴解 15題"
+      ]
+    },
+    {
+      "id": "math1-2023-2",
+      "title": "2023年度 第2回 文科数学 (コース1 · Beta)",
+      "year": 2023,
+      "session": 2,
+      "subject": "math1",
+      "beta": true,
+      "durationMinutes": 80,
+      "summaryBadges": [
+        "Beta 测试版",
+        "大問 I〜IV (6小問)",
+        "45個官方解答空位"
+      ]
+    }
+  ]
+}

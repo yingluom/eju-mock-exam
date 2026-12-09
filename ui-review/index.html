@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="description" content="按年份查找 EJU 日本留学试验真题，限时模拟考试、逐题练习与中文解析，在一处整理作答和复习记录。" />
+  <title>EJU 日本留学試験 · 历年真题在线模拟考试系统</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='6' fill='%23264b58'/%3E%3Ctext x='32' y='41' text-anchor='middle' fill='%23ffffff' font-family='Georgia,serif' font-size='25'%3EEJU%3C/text%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;600;700&family=Noto+Serif+JP:wght@400;600&display=swap" />
+  <link rel="stylesheet" href="./vendor/katex/katex.min.css" />
+  <link rel="stylesheet" href="./css/styles.css" />
+  <script defer src="./vendor/katex/katex.min.js"></script>
+  <script defer src="./vendor/katex/contrib/auto-render.min.js"></script>
+</head>
+<body>
+  <button type="button" class="skip-link" id="skip-content">跳到主要内容</button>
+  <div id="app" class="app-shell">
+    <div class="loading-screen">
+      <div class="spinner"></div>
+      <p>正在加载 EJU 模拟考试系统…</p>
+    </div>
+  </div>
+
+  <!-- Global Search Command Palette Modal -->
+  <div id="search-modal" class="search-modal" hidden role="dialog" aria-modal="true" aria-label="全站真题搜索"></div>
+
+  <!-- Global Image Lightbox Modal -->
+  <div id="lightbox-modal" class="lightbox-modal" hidden role="dialog" aria-modal="true" aria-label="图表放大查看">
+    <button type="button" class="lightbox-close" aria-label="关闭">&times;</button>
+    <img id="lightbox-img" src="" alt="题目图表放大" />
+    <p class="lightbox-hint">点击空白处或按 Esc 关闭</p>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
