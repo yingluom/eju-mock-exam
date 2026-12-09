@@ -86,14 +86,15 @@ export function gradeJapaneseExam(exam, userAnswers) {
   }
 
   // EJU Japanese scaled estimate: Reading 0-200, Listening+ListeningReading 0-200, Total 0-400
+  // For reading-only booklets (no listening transcripts), grade out of 200.
   const rAcc = breakdown.reading.total > 0 ? breakdown.reading.correct / breakdown.reading.total : 0;
   const lrCorrect = breakdown.listeningReading.correct + breakdown.listening.correct;
   const lrTotal = breakdown.listeningReading.total + breakdown.listening.total;
-  const lAcc = lrTotal > 0 ? lrCorrect / lrTotal : 0;
-
   const scaledReading = Math.round(rAcc * 200);
-  const scaledListening = Math.round(lAcc * 200);
-  const scaledTotal = scaledReading + scaledListening;
+  const hasListening = lrTotal > 0;
+  const scaledListening = hasListening ? Math.round((lrCorrect / lrTotal) * 200) : null;
+  const scaledTotal = hasListening ? scaledReading + scaledListening : scaledReading;
+  const scaledMax = hasListening ? 400 : 200;
 
   return {
     subject: 'japanese',
@@ -101,7 +102,7 @@ export function gradeJapaneseExam(exam, userAnswers) {
     rawTotal: totalGradable,
     accuracy: totalGradable > 0 ? Math.round((totalCorrect / totalGradable) * 100) : 0,
     scaledScore: scaledTotal,
-    scaledMax: 400,
+    scaledMax,
     scaledDetails: {
       reading: scaledReading,
       listeningCombined: scaledListening,

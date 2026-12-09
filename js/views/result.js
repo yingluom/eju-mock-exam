@@ -108,7 +108,11 @@ export function renderResultView(root, { attemptId, loadExam, navigate }) {
               ${
                 !isMath && attempt.scaledDetails
                   ? `<p style="margin:6px 0; color:var(--text-secondary); font-size:14px;">
-                       EJU 日语分项估算：読解 <strong>${attempt.scaledDetails.reading} / 200</strong> · 聴解＋聴読解 <strong>${attempt.scaledDetails.listeningCombined} / 200</strong>
+                       ${
+                         attempt.scaledDetails.listeningCombined == null
+                           ? `EJU 日语分项估算：読解 <strong>${attempt.scaledDetails.reading} / 200</strong>（本卷不含听力部分）`
+                           : `EJU 日语分项估算：読解 <strong>${attempt.scaledDetails.reading} / 200</strong> · 聴解＋聴読解 <strong>${attempt.scaledDetails.listeningCombined} / 200</strong>`
+                       }
                        ${attempt.referenceCheck?.total > 0 ? ` · 官方※未计分参考题：${attempt.referenceCheck.correct}/${attempt.referenceCheck.total}` : ''}
                      </p>`
                   : `<p style="margin:6px 0; color:var(--text-secondary); font-size:14px;">

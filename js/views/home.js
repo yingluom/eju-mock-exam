@@ -86,7 +86,7 @@ export function renderHomeView(root, { manifest, navigate, applyPrefs }) {
           <div class="pill-tabs" role="tablist" aria-label="科目筛选">
             <button type="button" class="pill-tab ${subjectFilter === 'all' ? 'active' : ''}" data-filter="all">全部试卷</button>
             <button type="button" class="pill-tab ${subjectFilter === 'japanese' ? 'active' : ''}" data-filter="japanese">日本語</button>
-            <button type="button" class="pill-tab ${subjectFilter === 'math1' ? 'active' : ''}" data-filter="math1">文科数学 (コース1)</button>
+            <button type="button" class="pill-tab ${subjectFilter === 'math1' ? 'active' : ''}" data-filter="math1">文科数学 (Beta)</button>
           </div>
           <span class="badge">所有作答与错题自动保存在本地浏览器</span>
         </div>
@@ -99,6 +99,7 @@ export function renderHomeView(root, { manifest, navigate, applyPrefs }) {
               const resumeTarget = examProgress || practiceProgress;
               const bestScore = bestScoreByExam[ex.id];
               const isMath = ex.subject === 'math1';
+              const maxScore = isMath || ex.hasListening === false ? 200 : 400;
 
               return `
                 <article class="exam-card">
@@ -107,6 +108,7 @@ export function renderHomeView(root, { manifest, navigate, applyPrefs }) {
                       <span class="badge ${isMath ? 'badge-accent' : 'badge-primary'}">
                         ${isMath ? '文科数学 · コース1' : '日本語'}
                       </span>
+                      ${ex.beta ? `<span class="badge badge-warning" style="margin-left:4px;">Beta 测试版</span>` : ''}
                       <h2 class="exam-card-title">${ex.title}</h2>
                     </div>
                     <span class="badge">${ex.durationMinutes} 分钟</span>
@@ -118,7 +120,7 @@ export function renderHomeView(root, { manifest, navigate, applyPrefs }) {
 
                   <div class="exam-card-stats">
                     <span>最高模考换算分</span>
-                    <strong>${bestScore != null ? `${bestScore} / ${isMath ? 200 : 400}` : '尚未完成模考'}</strong>
+                    <strong>${bestScore != null ? `${bestScore} / ${maxScore}` : '尚未完成模考'}</strong>
                   </div>
 
                   <div class="exam-card-actions">

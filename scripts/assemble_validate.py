@@ -27,6 +27,37 @@ EXAM_META = [
         "year": 2023,
         "session": 2,
         "subject": "japanese",
+        "hasListening": True,
+        "durationMinutes": 125,
+        "summaryBadges": ["記述 2題", "読解 25題", "聴読解 12題", "聴解 15題"],
+    },
+    {
+        "id": "jp-2023-1",
+        "title": "2023年度 第1回 日本語",
+        "year": 2023,
+        "session": 1,
+        "subject": "japanese",
+        "hasListening": False,
+        "durationMinutes": 70,
+        "summaryBadges": ["記述 2題", "読解 25題", "原PDF不含听力原文"],
+    },
+    {
+        "id": "jp-2022-2",
+        "title": "2022年度 第2回 日本語",
+        "year": 2022,
+        "session": 2,
+        "subject": "japanese",
+        "hasListening": False,
+        "durationMinutes": 70,
+        "summaryBadges": ["記述 2題", "読解 25題", "原PDF不含听力原文"],
+    },
+    {
+        "id": "jp-2022-1",
+        "title": "2022年度 第1回 日本語",
+        "year": 2022,
+        "session": 1,
+        "subject": "japanese",
+        "hasListening": True,
         "durationMinutes": 125,
         "summaryBadges": ["記述 2題", "読解 25題", "聴読解 12題", "聴解 15題"],
     },
@@ -36,6 +67,7 @@ EXAM_META = [
         "year": 2021,
         "session": 2,
         "subject": "japanese",
+        "hasListening": True,
         "durationMinutes": 125,
         "summaryBadges": ["記述 2題", "読解 25題", "聴読解 12題", "聴解 15題"],
     },
@@ -45,6 +77,7 @@ EXAM_META = [
         "year": 2021,
         "session": 1,
         "subject": "japanese",
+        "hasListening": True,
         "durationMinutes": 125,
         "summaryBadges": ["記述 2題", "読解 25題", "聴読解 12題", "聴解 15題"],
     },
@@ -54,6 +87,7 @@ EXAM_META = [
         "year": 2020,
         "session": 2,
         "subject": "japanese",
+        "hasListening": True,
         "durationMinutes": 125,
         "summaryBadges": ["記述 2題", "読解 25題", "聴読解 12題", "聴解 15題"],
     },
@@ -63,17 +97,19 @@ EXAM_META = [
         "year": 2019,
         "session": 1,
         "subject": "japanese",
+        "hasListening": True,
         "durationMinutes": 125,
         "summaryBadges": ["記述 2題", "読解 25題", "聴読解 12題", "聴解 15題"],
     },
     {
         "id": "math1-2023-2",
-        "title": "2023年度 第2回 文科数学 (コース1)",
+        "title": "2023年度 第2回 文科数学 (コース1 · Beta)",
         "year": 2023,
         "session": 2,
         "subject": "math1",
+        "beta": True,
         "durationMinutes": 80,
-        "summaryBadges": ["大問 I〜IV (6小問)", "45個官方解答空位", "KaTeX 分步推導"],
+        "summaryBadges": ["Beta 测试版", "大問 I〜IV (6小問)", "45個官方解答空位"],
     },
 ]
 
@@ -117,14 +153,19 @@ def process_figure_crop(exam_id: str, item_id: str, item: dict, errors: list):
 
 def assemble_japanese(meta: dict, errors: list) -> dict:
     exam_id = meta["id"]
+    has_listening = meta.get("hasListening", True)
     pagemap = json.loads((PAGEMAPS_DIR / f"{exam_id}.json").read_text(encoding="utf-8"))
     chunk_dir = EXTRACTED_DIR / exam_id
 
     writing = json.loads((chunk_dir / "writing.json").read_text(encoding="utf-8"))
     r1 = json.loads((chunk_dir / "reading_1.json").read_text(encoding="utf-8"))
     r2 = json.loads((chunk_dir / "reading_2.json").read_text(encoding="utf-8"))
-    lr = json.loads((chunk_dir / "listening_reading.json").read_text(encoding="utf-8"))
-    li = json.loads((chunk_dir / "listening.json").read_text(encoding="utf-8"))
+    if has_listening:
+        lr = json.loads((chunk_dir / "listening_reading.json").read_text(encoding="utf-8"))
+        li = json.loads((chunk_dir / "listening.json").read_text(encoding="utf-8"))
+    else:
+        lr = {"questions": []}
+        li = {"questions": []}
 
     passages = (r1.get("passages") or []) + (r2.get("passages") or [])
     reading_qs = (r1.get("questions") or []) + (r2.get("questions") or [])
@@ -172,8 +213,9 @@ def assemble_japanese(meta: dict, errors: list) -> dict:
                 errors.append(f"{exam_id} {sec_name}: missing answerNo {no}")
 
     validate_q_list(reading_qs, range(1, 26), official["reading"], "reading")
-    validate_q_list(lr_qs, range(1, 13), official["listeningReading"], "listeningReading")
-    validate_q_list(li_qs, range(13, 28), official["listening"], "listening")
+    if has_listening:
+        validate_q_list(lr_qs, range(1, 13), official["listeningReading"], "listeningReading")
+        validate_q_list(li_qs, range(13, 28), official["listening"], "listening")
 
     for q in lr_qs:
         if q.get("omittedKey") and not (q.get("script") or []):
@@ -289,7 +331,7 @@ def main():
             print(" -", err, file=sys.stderr)
         sys.exit(1)
 
-    print("\nALL 6 EXAMS VALIDATED 100% SUCCESSFULLY!")
+    print("\nALL 9 EXAMS VALIDATED 100% SUCCESSFULLY!")
 
 
 if __name__ == "__main__":
