@@ -201,6 +201,60 @@ export function renderHomeView(root, { manifest, navigate, applyPrefs, openSearc
                   .join('')
           }
         </section>
+
+        <section class="roadmap-section" aria-label="未来更新计划">
+          <div class="roadmap-header">
+            <div>
+              <h2>${icon('sparkles', 18)} 未来更新计划 · Roadmap</h2>
+              <p>当前版本优先打磨「日本語」全真模考体验，数学保持 Beta 测试，后续将持续迭代以下内容：</p>
+            </div>
+            <span class="badge badge-primary">持续开源更新</span>
+          </div>
+
+          <div class="roadmap-grid">
+            <article class="roadmap-card">
+              <div class="roadmap-card-top">
+                <div class="roadmap-icon">${icon('book', 16)}</div>
+                <span class="badge badge-success">进行中</span>
+              </div>
+              <h3>扩充更多日语历年真题</h3>
+              <p>继续收录 2015–2018、2024 及最新回次 EJU 日本语过去问，并逐步补齐部分年份缺失的听力原文脚本与官方解答例。</p>
+            </article>
+
+            <article class="roadmap-card">
+              <div class="roadmap-card-top">
+                <div class="roadmap-icon">${icon('layers', 16)}</div>
+                <span class="badge badge-primary">计划中</span>
+              </div>
+              <h3>按考点专项组卷 & 生词本</h3>
+              <p>支持按「内容一致」「主張・要旨」「行動経済学」等标签随机抽取专项练习卷，并一键将解析重点词收入个人日语生词本。</p>
+            </article>
+
+            <article class="roadmap-card">
+              <div class="roadmap-card-top">
+                <div class="roadmap-icon">${icon('calculator', 16)}</div>
+                <span class="badge badge-warning">计划中</span>
+              </div>
+              <h3>拓展数学 / 文综 / 理综题库</h3>
+              <p>待日语题库稳定后，将文科数学从 Beta 升级为多套真题，并陆续加入総合科目（文综）与理科数学（コース2）/ 物理化学生物。</p>
+            </article>
+
+            <article class="roadmap-card">
+              <div class="roadmap-card-top">
+                <div class="roadmap-icon">${icon('award', 16)}</div>
+                <span class="badge">探索中</span>
+              </div>
+              <h3>成绩趋势曲线与模考复盘统计</h3>
+              <p>基于多次模考记录绘制読解、聴読解、聴解各分项正确率趋势图，直观追踪薄弱题型与提分进度。</p>
+            </article>
+          </div>
+        </section>
+
+        <footer class="site-footer">
+          <span>EJU 日本留学試験 · 历年真题在线模拟考试系统</span>
+          <span>·</span>
+          <a href="https://github.com/yingluom/eju-mock-exam" target="_blank" rel="noopener noreferrer">GitHub 开源仓库</a>
+        </footer>
       </main>
     `;
 
