@@ -162,6 +162,7 @@ async function handleRoute() {
   try {
     const manifest = await loadManifest();
     if (!isCurrent()) return;
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
     const { segments, query } = parseHash();
 
     if (segments.length === 0) {

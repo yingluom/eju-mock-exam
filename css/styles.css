@@ -514,11 +514,12 @@ mark.search-hl { background: var(--highlight-bg); color: inherit; padding: 0 2px
   .exam-topbar-inner { padding: 10px 14px; gap: 10px; }
   .exam-title-group { width: 100%; gap: 12px; }
   .exam-title-text { font-size: 12px; }
-  .exam-controls-group { width: 100%; gap: 5px; justify-content: space-between; flex-wrap: wrap; }
+  .exam-controls-group { width: 100%; gap: 3px; justify-content: space-between; flex-wrap: wrap; }
   .exam-timer { margin-right: auto; gap: 6px; }
   .timer-label { font-size: 10px; }
   .timer-box { font-size: 13px; min-width: 78px; }
-  .exam-controls-group .btn-sm, .exam-settings > summary { padding: 7px 8px; min-height: 36px; font-size: 11px; }
+  .exam-controls-group .btn-sm, .exam-settings > summary { padding: 7px 7px; min-height: 36px; font-size: 11px; }
+  #pause-timer-btn { width: 30px; padding: 7px; font-size: 0; flex-shrink: 0; }
   .exam-settings-panel { position: fixed; right: 14px; top: 118px; width: 235px; }
   .section-bar-inner { padding: 0 14px; }
   .section-tabs { width: 100%; gap: 17px; overflow-x: auto; flex-wrap: nowrap; }
@@ -574,6 +575,9 @@ mark.search-hl { background: var(--highlight-bg); color: inherit; padding: 0 2px
   .toast { max-width: calc(100vw - 28px); }
 }
 .workspace-jump-nav[hidden] { display: none; }
+@media (max-width: 380px) {
+  .exam-timer .timer-label { display: none; }
+}
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 }
