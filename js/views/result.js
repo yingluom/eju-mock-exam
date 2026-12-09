@@ -1,11 +1,12 @@
 /**
- * Post-Exam Score Report View
+ * Post-Exam Score Report View (with SVG Radial Progress Ring)
  */
 
 import { formatDuration, getJapaneseQuestions } from '../exam-engine.js';
+import { icon } from '../icons.js';
 import { getAttemptById } from '../store.js';
 
-export function renderResultView(root, { attemptId, loadExam, navigate }) {
+export function renderResultView(root, { attemptId, loadExam, navigate, openSearch }) {
   const attempt = getAttemptById(attemptId);
   if (!attempt) {
     root.innerHTML = `
@@ -27,7 +28,6 @@ export function renderResultView(root, { attemptId, loadExam, navigate }) {
     const exam = await loadExam(attempt.examId);
     const isMath = exam.subject === 'math1';
 
-    // Build flat question list for review cards
     const flatItems = [];
     if (isMath) {
       for (const prob of exam.problems || []) {
@@ -68,6 +68,11 @@ export function renderResultView(root, { attemptId, loadExam, navigate }) {
       }
     }
 
+    const r = 64;
+    const circ = 2 * Math.PI * r;
+    const pct = attempt.scaledMax > 0 ? Math.min(1, attempt.scaledScore / attempt.scaledMax) : 0;
+    const dashOffset = circ * (1 - pct);
+
     const render = () => {
       const filtered = flatItems.filter((it) => {
         if (filter === 'wrong') return it.status === 'wrong' || it.status === 'unanswered';
@@ -87,7 +92,8 @@ export function renderResultView(root, { attemptId, loadExam, navigate }) {
               </div>
             </div>
             <div class="nav-actions">
-              <button type="button" class="btn btn-primary btn-sm" id="review-all-btn">逐题复盘解析</button>
+              <button type="button" class="btn btn-sm" id="res-search-btn">${icon('search', 14)} 搜索真题</button>
+              <button type="button" class="btn btn-primary btn-sm" id="review-all-btn">${icon('eye', 14)} 逐题复盘解析</button>
               <button type="button" class="btn btn-sm" id="home-btn">返回首页</button>
             </div>
           </div>
@@ -95,15 +101,35 @@ export function renderResultView(root, { attemptId, loadExam, navigate }) {
 
         <main class="container">
           <section class="score-hero">
-            <div class="score-circle">
-              <span class="big">${attempt.scaledScore}</span>
-              <span class="sub">/ ${attempt.scaledMax} 换算分</span>
+            <div class="score-ring-wrap">
+              <svg class="score-ring-svg" width="158" height="158" viewBox="0 0 158 158">
+                <defs>
+                  <linearGradient id="scoreGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stop-color="var(--primary)" />
+                    <stop offset="100%" stop-color="var(--accent)" />
+                  </linearGradient>
+                </defs>
+                <circle class="score-ring-bg" cx="79" cy="79" r="${r}" />
+                <circle
+                  class="score-ring-fg"
+                  cx="79"
+                  cy="79"
+                  r="${r}"
+                  stroke-dasharray="${circ.toFixed(1)}"
+                  stroke-dashoffset="${dashOffset.toFixed(1)}"
+                />
+              </svg>
+              <div class="score-ring-center">
+                <span class="big">${attempt.scaledScore}</span>
+                <span class="sub">/ ${attempt.scaledMax} 换算分</span>
+              </div>
             </div>
+
             <div>
-              <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:8px;">
+              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
                 <span class="badge badge-primary">${attempt.mode === 'exam' ? '模拟考试模式' : '刷题练习模式'}</span>
-                <span class="badge badge-success">正确率 ${attempt.accuracy}% (${attempt.rawCorrect} / ${attempt.rawTotal})</span>
-                <span class="badge">用时 ${formatDuration(attempt.elapsedSeconds || 0)}</span>
+                <span class="badge badge-success">${icon('check', 12)} 正确率 ${attempt.accuracy}% (${attempt.rawCorrect} / ${attempt.rawTotal})</span>
+                <span class="badge">${icon('clock', 12)} 用时 ${formatDuration(attempt.elapsedSeconds || 0)}</span>
               </div>
               ${
                 !isMath && attempt.scaledDetails
@@ -146,7 +172,7 @@ export function renderResultView(root, { attemptId, loadExam, navigate }) {
               <button type="button" class="pill-tab ${filter === 'flagged' ? 'active' : ''}" data-filter="flagged">已标记</button>
               <button type="button" class="pill-tab ${filter === 'unanswered' ? 'active' : ''}" data-filter="unanswered">未作答</button>
             </div>
-            <button type="button" class="btn btn-sm" id="goto-wrongbook">前往错题本</button>
+            <button type="button" class="btn btn-sm" id="goto-wrongbook">${icon('book', 14)} 前往错题本</button>
           </div>
 
           <section class="review-list">
@@ -177,12 +203,12 @@ export function renderResultView(root, { attemptId, loadExam, navigate }) {
                             <div style="display:flex; align-items:center; gap:8px; margin-bottom:4px;">
                               <strong>${it.label}</strong>
                               <span class="badge ${badgeCls}">${badgeText}</span>
-                              ${it.flagged ? `<span class="badge badge-warning">★ 已标记</span>` : ''}
+                              ${it.flagged ? `<span class="badge badge-warning">${icon('flag', 11)} 已标记</span>` : ''}
                             </div>
                             <div style="font-size:13.5px; color:var(--text-secondary);">${it.detailText}</div>
                           </div>
                           <button type="button" class="btn btn-sm jump-review-btn" data-sec="${it.sectionKey}" data-qid="${it.id}">
-                            查看原题与解析 →
+                            查看原题与解析 ${icon('arrowRight', 13)}
                           </button>
                         </div>
                       `;
@@ -195,6 +221,7 @@ export function renderResultView(root, { attemptId, loadExam, navigate }) {
 
       root.querySelector('#back-home-brand')?.addEventListener('click', () => navigate('#/'));
       root.querySelector('#home-btn')?.addEventListener('click', () => navigate('#/'));
+      root.querySelector('#res-search-btn')?.addEventListener('click', () => openSearch(''));
       root.querySelector('#goto-wrongbook')?.addEventListener('click', () => navigate('#/wrongbook?tab=wrong'));
       root.querySelector('#review-all-btn')?.addEventListener('click', () => {
         navigate(`#/exam/${attempt.examId}?mode=review&attemptId=${encodeURIComponent(attempt.attemptId)}`);

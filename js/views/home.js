@@ -1,17 +1,20 @@
 /**
- * Home Lobby Dashboard View
+ * Home Lobby Dashboard View (Modern Tokyo Editorial + Integrated Search)
  */
 
+import { icon } from '../icons.js';
 import {
   getAllInProgress,
   getBookmarks,
   getHistory,
-  getWrongbook,
   getPrefs,
+  getWrongbook,
   savePrefs,
 } from '../store.js';
 
-export function renderHomeView(root, { manifest, navigate, applyPrefs }) {
+const HOT_KEYWORDS = ['心理学', '環境', '行動経済学', 'ロボット', '記述'];
+
+export function renderHomeView(root, { manifest, navigate, applyPrefs, openSearch }) {
   const history = getHistory();
   const inProgress = getAllInProgress();
   const wrongbook = getWrongbook();
@@ -20,12 +23,17 @@ export function renderHomeView(root, { manifest, navigate, applyPrefs }) {
   const bookmarkCount = Object.keys(bookmarks).length;
 
   let subjectFilter = 'all';
+  let yearFilter = 'all';
+
+  const allYears = Array.from(new Set((manifest.exams || []).map((e) => e.year))).sort((a, b) => b - a);
 
   const render = () => {
     const prefs = getPrefs();
-    const exams = (manifest.exams || []).filter(
-      (ex) => subjectFilter === 'all' || ex.subject === subjectFilter
-    );
+    const exams = (manifest.exams || []).filter((ex) => {
+      if (subjectFilter !== 'all' && ex.subject !== subjectFilter) return false;
+      if (yearFilter !== 'all' && String(ex.year) !== yearFilter) return false;
+      return true;
+    });
 
     const bestScoreByExam = {};
     for (const h of history) {
@@ -44,15 +52,20 @@ export function renderHomeView(root, { manifest, navigate, applyPrefs }) {
               <div class="brand-sub">真题机考 · 听力朗读 · 逐题精讲解析</div>
             </div>
           </div>
+
           <div class="nav-actions">
+            <button type="button" class="nav-search-trigger" id="nav-open-search">
+              <span class="nav-search-trigger-left">${icon('search', 15)} <span>搜索真题、词汇、考点…</span></span>
+              <kbd class="kbd-tag">Ctrl K</kbd>
+            </button>
             <button type="button" class="btn btn-sm" id="nav-wrongbook">
-              错题本 ${activeWrongCount > 0 ? `<span class="badge badge-danger">${activeWrongCount}</span>` : ''}
+              ${icon('book', 15)} 错题本 ${activeWrongCount > 0 ? `<span class="badge badge-danger">${activeWrongCount}</span>` : ''}
             </button>
             <button type="button" class="btn btn-sm" id="nav-bookmarks">
-              收藏与记录 ${bookmarkCount > 0 ? `<span class="badge badge-primary">${bookmarkCount}</span>` : ''}
+              ${icon('bookmark', 15)} 收藏与记录 ${bookmarkCount > 0 ? `<span class="badge badge-primary">${bookmarkCount}</span>` : ''}
             </button>
             <button type="button" class="btn btn-sm" id="toggle-theme-btn" title="切换深色/浅色主题">
-              ${prefs.theme === 'dark' ? '☀️ 浅色' : '🌙 深色'}
+              ${prefs.theme === 'dark' ? `${icon('sun', 15)} 浅色` : `${icon('moon', 15)} 深色`}
             </button>
           </div>
         </div>
@@ -61,21 +74,37 @@ export function renderHomeView(root, { manifest, navigate, applyPrefs }) {
       <main class="container">
         <section class="hero-banner">
           <div class="hero-text">
+            <span class="hero-eyebrow">${icon('sparkles', 13)} 2019–2023 真题已校对官方正解表</span>
             <h1>EJU 历年真题全真模拟考场</h1>
             <p>
-              收录 ${manifest.exams?.length || 0} 套完整 EJU 过去问真题，严格对齐官方正解表，提供「模拟考试」与「逐题刷题」双模式、日语听力语音朗读及中文详细解析。
+              收录 ${manifest.exams?.length || 0} 套真题试卷（聚焦日本語全科机考 + 文科数学 Beta），支持「模拟考试」与「逐题刷题」双模式、日语听力语音朗读及中文精细解析。
             </p>
+
+            <form class="hero-search-form" id="hero-search-form">
+              <span style="color:var(--text-muted); display:grid; place-items:center;">${icon('search', 17)}</span>
+              <input type="text" id="hero-search-input" placeholder="输入日文原文、中文考点、词汇或年份直达对应真题…" autocomplete="off" />
+              <button type="submit" class="btn btn-primary btn-sm">全库检索</button>
+            </form>
+
+            <div class="hero-hot-row">
+              <span>热门词条：</span>
+              ${HOT_KEYWORDS.map((kw) => `<button type="button" class="hot-chip" data-hot="${kw}">${kw}</button>`).join('')}
+            </div>
           </div>
+
           <div class="stats-strip">
             <div class="stat-pill">
+              <div class="stat-icon">${icon('layers', 16)}</div>
               <span class="val">${manifest.exams?.length || 0}</span>
               <span class="lbl">套真题试卷</span>
             </div>
             <div class="stat-pill">
+              <div class="stat-icon">${icon('award', 16)}</div>
               <span class="val">${history.length}</span>
               <span class="lbl">已完成模考</span>
             </div>
             <div class="stat-pill">
+              <div class="stat-icon">${icon('flag', 16)}</div>
               <span class="val">${activeWrongCount}</span>
               <span class="lbl">待攻克错题</span>
             </div>
@@ -83,70 +112,100 @@ export function renderHomeView(root, { manifest, navigate, applyPrefs }) {
         </section>
 
         <div class="filter-bar">
-          <div class="pill-tabs" role="tablist" aria-label="科目筛选">
-            <button type="button" class="pill-tab ${subjectFilter === 'all' ? 'active' : ''}" data-filter="all">全部试卷</button>
-            <button type="button" class="pill-tab ${subjectFilter === 'japanese' ? 'active' : ''}" data-filter="japanese">日本語</button>
-            <button type="button" class="pill-tab ${subjectFilter === 'math1' ? 'active' : ''}" data-filter="math1">文科数学 (Beta)</button>
+          <div class="filter-left">
+            <div class="pill-tabs" role="tablist" aria-label="科目筛选">
+              <button type="button" class="pill-tab ${subjectFilter === 'all' ? 'active' : ''}" data-filter="all">全部试卷</button>
+              <button type="button" class="pill-tab ${subjectFilter === 'japanese' ? 'active' : ''}" data-filter="japanese">日本語</button>
+              <button type="button" class="pill-tab ${subjectFilter === 'math1' ? 'active' : ''}" data-filter="math1">文科数学 (Beta)</button>
+            </div>
+
+            <div class="year-pills" aria-label="年份筛选">
+              <button type="button" class="year-pill ${yearFilter === 'all' ? 'active' : ''}" data-year="all">全部年份</button>
+              ${allYears
+                .map(
+                  (y) =>
+                    `<button type="button" class="year-pill ${yearFilter === String(y) ? 'active' : ''}" data-year="${y}">${y}</button>`
+                )
+                .join('')}
+            </div>
           </div>
-          <span class="badge">所有作答与错题自动保存在本地浏览器</span>
+
+          <span class="badge">${icon('check', 13)} 本地自动保存作答与错题</span>
         </div>
 
         <section class="exam-grid">
-          ${exams
-            .map((ex) => {
-              const examProgress = inProgress[`${ex.id}::exam`];
-              const practiceProgress = inProgress[`${ex.id}::practice`];
-              const resumeTarget = examProgress || practiceProgress;
-              const bestScore = bestScoreByExam[ex.id];
-              const isMath = ex.subject === 'math1';
-              const maxScore = isMath || ex.hasListening === false ? 200 : 400;
+          ${
+            exams.length === 0
+              ? `<div class="empty-state" style="grid-column:1/-1;"><p>当前筛选条件下没有试卷。</p></div>`
+              : exams
+                  .map((ex) => {
+                    const examProgress = inProgress[`${ex.id}::exam`];
+                    const practiceProgress = inProgress[`${ex.id}::practice`];
+                    const resumeTarget = examProgress || practiceProgress;
+                    const bestScore = bestScoreByExam[ex.id];
+                    const isMath = ex.subject === 'math1';
+                    const isReadingOnly = !isMath && ex.hasListening === false;
+                    const maxScore = isMath || isReadingOnly ? 200 : 400;
+                    const scorePct = bestScore != null ? Math.min(100, Math.round((bestScore / maxScore) * 100)) : 0;
+                    const cardTone = isMath ? 'is-beta-math' : isReadingOnly ? 'is-reading-jp' : 'is-full-jp';
 
-              return `
-                <article class="exam-card">
-                  <div class="exam-card-head">
-                    <div>
-                      <span class="badge ${isMath ? 'badge-accent' : 'badge-primary'}">
-                        ${isMath ? '文科数学 · コース1' : '日本語'}
-                      </span>
-                      ${ex.beta ? `<span class="badge badge-warning" style="margin-left:4px;">Beta 测试版</span>` : ''}
-                      <h2 class="exam-card-title">${ex.title}</h2>
-                    </div>
-                    <span class="badge">${ex.durationMinutes} 分钟</span>
-                  </div>
+                    return `
+                      <article class="exam-card ${cardTone}">
+                        <div class="card-year-watermark">${ex.year}</div>
+                        <div class="exam-card-head">
+                          <div>
+                            <div class="exam-card-badges">
+                              <span class="badge ${isMath ? 'badge-accent' : isReadingOnly ? 'badge-teal' : 'badge-primary'}">
+                                ${isMath ? `${icon('calculator', 12)} 文科数学 · コース1` : `${icon('book', 12)} 日本語`}
+                              </span>
+                              ${ex.beta ? `<span class="badge badge-warning">Beta 测试版</span>` : ''}
+                              ${isReadingOnly ? `<span class="badge">不含听力</span>` : ''}
+                            </div>
+                            <h2 class="exam-card-title">${ex.title}</h2>
+                          </div>
+                          <span class="badge">${icon('clock', 12)} ${ex.durationMinutes} 分钟</span>
+                        </div>
 
-                  <div class="exam-card-meta">
-                    ${(ex.summaryBadges || []).map((b) => `<span>• ${b}</span>`).join('')}
-                  </div>
+                        <div class="exam-card-meta">
+                          ${(ex.summaryBadges || []).map((b) => `<span class="meta-chip">${b}</span>`).join('')}
+                        </div>
 
-                  <div class="exam-card-stats">
-                    <span>最高模考换算分</span>
-                    <strong>${bestScore != null ? `${bestScore} / ${maxScore}` : '尚未完成模考'}</strong>
-                  </div>
+                        <div class="exam-card-stats">
+                          <div class="exam-card-stats-row">
+                            <span style="color:var(--text-secondary);">最高模考换算分</span>
+                            <strong>${bestScore != null ? `${bestScore} / ${maxScore}` : '尚未完成模考'}</strong>
+                          </div>
+                          <div class="exam-card-bar">
+                            <div class="exam-card-bar-fill" style="width:${scorePct}%"></div>
+                          </div>
+                        </div>
 
-                  <div class="exam-card-actions">
-                    ${
-                      resumeTarget
-                        ? `<button type="button" class="btn btn-accent resume-btn" data-exam="${ex.id}" data-mode="${resumeTarget.mode}">
-                             继续上次${resumeTarget.mode === 'exam' ? '模考' : '刷题'}
-                           </button>`
-                        : ''
-                    }
-                    <button type="button" class="btn btn-primary start-exam-btn" data-exam="${ex.id}" data-mode="exam">
-                      开始模考
-                    </button>
-                    <button type="button" class="btn start-practice-btn" data-exam="${ex.id}" data-mode="practice">
-                      刷题练习
-                    </button>
-                  </div>
-                </article>
-              `;
-            })
-            .join('')}
+                        <div class="exam-card-actions">
+                          ${
+                            resumeTarget
+                              ? `<button type="button" class="btn btn-accent resume-btn" data-exam="${ex.id}" data-mode="${resumeTarget.mode}">
+                                   ${icon('play', 14)} 继续上次${resumeTarget.mode === 'exam' ? '模考' : '刷题'}
+                                 </button>`
+                              : ''
+                          }
+                          <button type="button" class="btn btn-primary start-exam-btn" data-exam="${ex.id}" data-mode="exam">
+                            开始模考
+                          </button>
+                          <button type="button" class="btn start-practice-btn" data-exam="${ex.id}" data-mode="practice">
+                            刷题练习
+                          </button>
+                        </div>
+                      </article>
+                    `;
+                  })
+                  .join('')
+          }
         </section>
       </main>
     `;
 
     root.querySelector('#brand-home')?.addEventListener('click', () => navigate('#/'));
+    root.querySelector('#nav-open-search')?.addEventListener('click', () => openSearch(''));
     root.querySelector('#nav-wrongbook')?.addEventListener('click', () => navigate('#/wrongbook?tab=wrong'));
     root.querySelector('#nav-bookmarks')?.addEventListener('click', () => navigate('#/wrongbook?tab=history'));
     root.querySelector('#toggle-theme-btn')?.addEventListener('click', () => {
@@ -156,9 +215,26 @@ export function renderHomeView(root, { manifest, navigate, applyPrefs }) {
       render();
     });
 
+    root.querySelector('#hero-search-form')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const val = root.querySelector('#hero-search-input')?.value || '';
+      openSearch(val);
+    });
+
+    root.querySelectorAll('[data-hot]').forEach((btn) => {
+      btn.addEventListener('click', () => openSearch(btn.dataset.hot));
+    });
+
     root.querySelectorAll('[data-filter]').forEach((btn) => {
       btn.addEventListener('click', () => {
         subjectFilter = btn.dataset.filter;
+        render();
+      });
+    });
+
+    root.querySelectorAll('[data-year]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        yearFilter = btn.dataset.year;
         render();
       });
     });

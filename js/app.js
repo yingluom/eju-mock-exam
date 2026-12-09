@@ -1,10 +1,11 @@
 /**
- * Main SPA Entry, Hash Router, Lazy Exam Loader, KaTeX Helper, & Lightbox
+ * Main SPA Entry, Hash Router, Global Search Wiring, Lazy Exam Loader, KaTeX Helper, & Lightbox
  */
 
+import { initSearchModal } from './search.js';
 import { getPrefs } from './store.js';
-import { renderHomeView } from './views/home.js';
 import { renderExamView } from './views/exam.js';
+import { renderHomeView } from './views/home.js';
 import { renderResultView } from './views/result.js';
 import { renderWrongbookView } from './views/wrongbook.js';
 
@@ -100,6 +101,18 @@ export function navigate(hash) {
   }
 }
 
+const searchModal = initSearchModal({ navigate });
+export function openSearch(initialQuery = '') {
+  searchModal.open(initialQuery);
+}
+
+document.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    searchModal.open();
+  }
+});
+
 function parseHash() {
   const raw = window.location.hash || '#/';
   const cleaned = raw.startsWith('#') ? raw.slice(1) : raw;
@@ -110,6 +123,7 @@ function parseHash() {
 }
 
 async function handleRoute() {
+  searchModal.close();
   if (typeof activeViewCleanup === 'function') {
     try {
       activeViewCleanup();
@@ -126,7 +140,7 @@ async function handleRoute() {
     const { segments, query } = parseHash();
 
     if (segments.length === 0) {
-      renderHomeView(appRoot, { manifest, navigate, applyPrefs });
+      renderHomeView(appRoot, { manifest, navigate, applyPrefs, openSearch });
       return;
     }
 
@@ -147,6 +161,7 @@ async function handleRoute() {
         applyPrefs,
         renderMathIn,
         openLightbox,
+        openSearch,
         showToast,
       });
       return;
@@ -154,7 +169,7 @@ async function handleRoute() {
 
     if (segments[0] === 'result' && segments[1]) {
       const attemptId = decodeURIComponent(segments[1]);
-      renderResultView(appRoot, { attemptId, loadExam, navigate });
+      renderResultView(appRoot, { attemptId, loadExam, navigate, openSearch });
       return;
     }
 
@@ -166,6 +181,7 @@ async function handleRoute() {
         loadExam,
         navigate,
         renderMathIn,
+        openSearch,
         showToast,
       });
       return;

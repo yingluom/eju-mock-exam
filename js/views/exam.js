@@ -8,6 +8,7 @@ import {
   getJapaneseQuestions,
   gradeExam,
 } from '../exam-engine.js';
+import { icon } from '../icons.js';
 import { renderMathPad } from '../math-pad.js';
 import {
   clearInProgress,
@@ -91,6 +92,7 @@ export async function renderExamView(
     applyPrefs,
     renderMathIn,
     openLightbox,
+    openSearch,
     showToast,
   }
 ) {
@@ -199,7 +201,7 @@ export async function renderExamView(
       elapsedSeconds = info.elapsedSeconds;
       const timerEl = root.querySelector('#exam-timer-box');
       if (timerEl) {
-        timerEl.textContent = `${info.paused ? '⏸ ' : '⏱ '}${info.formatted}`;
+        timerEl.innerHTML = `${info.paused ? icon('pause', 14) : icon('clock', 14)} ${info.formatted}`;
         timerEl.classList.toggle('warning', info.warning);
       }
       if (info.elapsedSeconds % 5 === 0) persistProgress();
@@ -297,27 +299,42 @@ export async function renderExamView(
     const modeBadge =
       mode === 'exam' ? '模拟考试' : mode === 'review' ? '逐题复盘' : '刷题练习';
 
+    const getSectionBadgeCount = (s) => {
+      if (isMath) {
+        const prob = s.items[0];
+        const vals = answers[prob.id] || {};
+        const done = prob.slots.filter((sl) => String(vals[sl.label] || '').trim() !== '').length;
+        return `${done}/${prob.slots.length}`;
+      }
+      if (s.key === 'writing') {
+        return `${s.items.length}題`;
+      }
+      const done = s.items.filter((q) => answers[q.id] != null).length;
+      return `${done}/${s.items.length}`;
+    };
+
     root.innerHTML = `
       <header class="exam-topbar">
         <div class="exam-topbar-inner">
           <div class="exam-title-group">
-            <button type="button" class="btn btn-sm" id="exit-exam-btn">← 返回</button>
+            <button type="button" class="btn btn-sm" id="exit-exam-btn">${icon('chevronLeft', 14)} 返回</button>
             <span class="badge ${mode === 'exam' ? 'badge-accent' : 'badge-primary'}">${modeBadge}</span>
             <span class="exam-title-text">${exam.title}</span>
           </div>
 
           <div class="exam-controls-group">
             <div class="timer-box ${timer.isWarning() ? 'warning' : ''}" id="exam-timer-box">
-              ${mode === 'review' ? `⏱ ${formatDuration(elapsedSeconds)}` : `⏱ ${formatDuration(timer.getDisplaySeconds())}`}
+              ${icon('clock', 14)} ${mode === 'review' ? formatDuration(elapsedSeconds) : formatDuration(timer.getDisplaySeconds())}
             </div>
             ${
               mode !== 'review'
-                ? `<button type="button" class="btn btn-sm" id="pause-timer-btn">${timer.paused ? '继续计时' : '暂停'}</button>`
+                ? `<button type="button" class="btn btn-sm" id="pause-timer-btn">${timer.paused ? `${icon('play', 13)} 继续` : `${icon('pause', 13)} 暂停`}</button>`
                 : ''
             }
+            <button type="button" class="btn btn-sm" id="exam-search-btn" title="全库搜索真题">${icon('search', 14)}</button>
             <button type="button" class="btn btn-sm" id="font-cycle-btn" title="切换字号">字号: ${prefs.fontSize.toUpperCase()}</button>
-            <button type="button" class="btn btn-sm" id="exam-theme-btn">${prefs.theme === 'dark' ? '☀️' : '🌙'}</button>
-            <button type="button" class="btn btn-sm" id="open-omr-btn">答题卡 (${counts.answered}/${counts.total})</button>
+            <button type="button" class="btn btn-sm" id="exam-theme-btn" title="切换主题">${prefs.theme === 'dark' ? icon('sun', 14) : icon('moon', 14)}</button>
+            <button type="button" class="btn btn-sm" id="open-omr-btn">${icon('grid', 14)} 答题卡 (${counts.answered}/${counts.total})</button>
             ${
               mode !== 'review'
                 ? `<button type="button" class="btn btn-sm btn-accent" id="submit-exam-btn">交卷评分</button>`
@@ -334,7 +351,8 @@ export async function renderExamView(
               .map(
                 (s) => `
               <button type="button" class="section-tab ${s.key === sec.key ? 'active' : ''}" data-sec="${s.key}">
-                ${s.label}
+                <span>${s.label}</span>
+                <span class="section-tab-count">${getSectionBadgeCount(s)}</span>
               </button>`
               )
               .join('')}
@@ -362,6 +380,7 @@ export async function renderExamView(
       persistProgress();
       navigate('#/');
     });
+    root.querySelector('#exam-search-btn')?.addEventListener('click', () => openSearch?.(''));
     root.querySelector('#pause-timer-btn')?.addEventListener('click', () => {
       timer.togglePause();
       render();
@@ -631,7 +650,7 @@ export async function renderExamView(
               ? `<div class="pane-toolbar">
                    <strong>${escapeHtml(passage.title || '読解本文')}</strong>
                    <div style="display:flex; gap:6px;">
-                     <button type="button" class="btn btn-xs" id="highlight-sel-btn">🖍 高亮选中文字</button>
+                     <button type="button" class="btn btn-xs" id="highlight-sel-btn">${icon('highlight', 13)} 高亮选中文字</button>
                      ${passageHighlights[passage.id] ? `<button type="button" class="btn btn-xs btn-ghost" id="clear-hl-btn">清除高亮</button>` : ''}
                    </div>
                  </div>
@@ -661,24 +680,37 @@ export async function renderExamView(
           ${
             isListeningType
               ? `<div class="tts-card">
-                   <div class="tts-row">
-                     <button type="button" class="btn btn-primary btn-sm" id="tts-play-btn">▶ 播放听力语音</button>
-                     <button type="button" class="btn btn-sm" id="tts-restart-btn">↺ 重听</button>
-                     <select id="tts-rate-select" class="btn btn-sm" aria-label="语速">
-                       <option value="0.85" ${tts.rate === 0.85 ? 'selected' : ''}>0.85x 慢速</option>
-                       <option value="1" ${tts.rate === 1 ? 'selected' : ''}>1.0x 原速</option>
-                       <option value="1.15" ${tts.rate === 1.15 ? 'selected' : ''}>1.15x 较快</option>
-                     </select>
-                     ${
-                       mode !== 'exam' || showResult
-                         ? `<button type="button" class="btn btn-sm" id="toggle-script-btn">
-                              ${showScriptMap[q.id] ? '收起听力原文' : '查看听力原文'}
-                            </button>`
-                         : `<span class="badge">模考中隐藏原文</span>`
-                     }
-                   </div>
-                   <div class="tts-status">
-                     <span id="tts-status-text">共 ${q.script?.length || 0} 段语音，点击播放</span>
+                   <div class="tts-deck-main">
+                     <button type="button" class="tts-play-circle" id="tts-play-btn" title="播放/暂停听力语音">${icon('play', 18)}</button>
+                     <div class="tts-deck-info">
+                       <div class="tts-status-row">
+                         <span style="display:inline-flex; align-items:center; gap:6px;">
+                           <span class="tts-eq" id="tts-eq"><span></span><span></span><span></span><span></span></span>
+                           <span id="tts-status-text">共 ${q.script?.length || 0} 段语音，点击播放</span>
+                         </span>
+                       </div>
+                       <div class="tts-progress-track">
+                         <div class="tts-progress-fill" id="tts-progress-fill"></div>
+                       </div>
+                     </div>
+                     <div class="tts-controls-right">
+                       <button type="button" class="btn btn-xs" id="tts-restart-btn" title="重听">${icon('rotateCcw', 13)} 重听</button>
+                       <div class="speed-pills" role="group" aria-label="语速">
+                         ${[0.85, 1, 1.15]
+                           .map(
+                             (sp) =>
+                               `<button type="button" class="speed-pill ${tts.rate === sp ? 'active' : ''}" data-rate="${sp}">${sp}x</button>`
+                           )
+                           .join('')}
+                       </div>
+                       ${
+                         mode !== 'exam' || showResult
+                           ? `<button type="button" class="btn btn-xs" id="toggle-script-btn">
+                                ${showScriptMap[q.id] ? `${icon('eyeOff', 13)} 收起原文` : `${icon('eye', 13)} 查看听力原文`}
+                              </button>`
+                           : `<span class="badge">模考中隐藏原文</span>`
+                       }
+                     </div>
                    </div>
                    ${
                      !tts.hasJapaneseVoice()
@@ -692,7 +724,7 @@ export async function renderExamView(
                               .map(
                                 (turn, ti) => `
                               <div class="script-turn" data-tidx="${ti}">
-                                <span class="script-speaker">${escapeHtml(turn.speaker || '')}：</span>
+                                <span class="script-speaker">${escapeHtml(turn.speaker || '')}</span>
                                 <span>${escapeHtml(turn.text || '')}</span>
                               </div>`
                               )
@@ -721,10 +753,10 @@ export async function renderExamView(
           </div>
           <div style="display:flex; gap:6px;">
             <button type="button" class="btn btn-xs ${flagged ? 'btn-accent' : ''}" id="flag-q-btn">
-              ${flagged ? '⚑ 已标记待查' : '⚐ 标记'}
+              ${icon('flag', 12)} ${flagged ? '已标记待查' : '标记'}
             </button>
             <button type="button" class="btn btn-xs ${starred ? 'btn-primary' : ''}" id="star-q-btn">
-              ${starred ? '★ 已收藏' : '☆ 收藏'}
+              ${starred ? icon('starFill', 12) : icon('star', 12)} ${starred ? '已收藏' : '收藏'}
             </button>
           </div>
         </div>
@@ -749,7 +781,7 @@ export async function renderExamView(
                     <span class="option-num">${n}</span>
                     <span class="option-text">${escapeHtml(opt)}</span>
                   </button>
-                  <button type="button" class="elim-btn ${elimSet.has(n) ? 'active' : ''}" data-elim="${n}" title="划除干扰选项">✕</button>
+                  <button type="button" class="elim-btn ${elimSet.has(n) ? 'active' : ''}" data-elim="${n}" title="划除干扰选项">${icon('x', 14)}</button>
                 </div>
               `;
             })
@@ -758,8 +790,8 @@ export async function renderExamView(
 
         <div class="q-nav-footer">
           <div style="display:flex; gap:8px;">
-            <button type="button" class="btn btn-sm" id="prev-q-btn" ${currentQIndex === 0 ? 'disabled' : ''}>← 上一题</button>
-            <button type="button" class="btn btn-sm" id="next-q-btn" ${currentQIndex >= items.length - 1 ? 'disabled' : ''}>下一题 →</button>
+            <button type="button" class="btn btn-sm" id="prev-q-btn" ${currentQIndex === 0 ? 'disabled' : ''}>${icon('chevronLeft', 14)} 上一题</button>
+            <button type="button" class="btn btn-sm" id="next-q-btn" ${currentQIndex >= items.length - 1 ? 'disabled' : ''}>下一题 ${icon('chevronRight', 14)}</button>
           </div>
           ${
             mode === 'practice'
@@ -862,8 +894,17 @@ export async function renderExamView(
     tts.onStateChange = (st) => {
       const playBtn = workspace.querySelector('#tts-play-btn');
       const statusText = workspace.querySelector('#tts-status-text');
+      const eqEl = workspace.querySelector('#tts-eq');
+      const progEl = workspace.querySelector('#tts-progress-fill');
       if (playBtn) {
-        playBtn.textContent = st.state === 'playing' ? '⏸ 暂停语音' : st.state === 'paused' ? '▶ 继续播放' : '▶ 播放听力语音';
+        playBtn.innerHTML = st.state === 'playing' ? icon('pause', 18) : icon('play', 18);
+      }
+      if (eqEl) {
+        eqEl.classList.toggle('is-playing', st.state === 'playing');
+      }
+      if (progEl) {
+        const pct = st.totalTurns > 0 && st.state !== 'idle' ? Math.round(((st.currentIndex + 1) / st.totalTurns) * 100) : 0;
+        progEl.style.width = `${pct}%`;
       }
       if (statusText) {
         statusText.textContent =
@@ -881,8 +922,11 @@ export async function renderExamView(
       else tts.play();
     });
     workspace.querySelector('#tts-restart-btn')?.addEventListener('click', () => tts.restart());
-    workspace.querySelector('#tts-rate-select')?.addEventListener('change', (e) => {
-      tts.setRate(Number(e.target.value));
+    workspace.querySelectorAll('[data-rate]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        tts.setRate(Number(btn.dataset.rate));
+        workspace.querySelectorAll('[data-rate]').forEach((b) => b.classList.toggle('active', b === btn));
+      });
     });
     workspace.querySelector('#toggle-script-btn')?.addEventListener('click', () => {
       showScriptMap[q.id] = !showScriptMap[q.id];
@@ -988,8 +1032,8 @@ export async function renderExamView(
             ${prob.topic ? `<span class="badge badge-primary">${escapeHtml(prob.topic)}</span>` : ''}
           </div>
           <div style="display:flex; gap:6px;">
-            <button type="button" class="btn btn-xs ${flagged ? 'btn-accent' : ''}" id="math-flag-btn">${flagged ? '⚑ 已标记' : '⚐ 标记'}</button>
-            <button type="button" class="btn btn-xs ${starred ? 'btn-primary' : ''}" id="math-star-btn">${starred ? '★ 已收藏' : '☆ 收藏'}</button>
+            <button type="button" class="btn btn-xs ${flagged ? 'btn-accent' : ''}" id="math-flag-btn">${icon('flag', 12)} ${flagged ? '已标记' : '标记'}</button>
+            <button type="button" class="btn btn-xs ${starred ? 'btn-primary' : ''}" id="math-star-btn">${starred ? icon('starFill', 12) : icon('star', 12)} ${starred ? '已收藏' : '收藏'}</button>
           </div>
         </div>
 
@@ -1012,8 +1056,8 @@ export async function renderExamView(
 
         <div class="q-nav-footer">
           <div style="display:flex; gap:8px;">
-            <button type="button" class="btn btn-sm" id="math-prev-btn" ${secIdx <= 0 ? 'disabled' : ''}>← 上一大题</button>
-            <button type="button" class="btn btn-sm" id="math-next-btn" ${secIdx >= sections.length - 1 ? 'disabled' : ''}>下一大题 →</button>
+            <button type="button" class="btn btn-sm" id="math-prev-btn" ${secIdx <= 0 ? 'disabled' : ''}>${icon('chevronLeft', 14)} 上一大题</button>
+            <button type="button" class="btn btn-sm" id="math-next-btn" ${secIdx >= sections.length - 1 ? 'disabled' : ''}>下一大题 ${icon('chevronRight', 14)}</button>
           </div>
           ${
             mode === 'practice'
@@ -1074,7 +1118,7 @@ export async function renderExamView(
         persistProgress();
         const cnt = getProgressCounts();
         const omrBtn = root.querySelector('#open-omr-btn');
-        if (omrBtn) omrBtn.textContent = `答题卡 (${cnt.answered}/${cnt.total})`;
+        if (omrBtn) omrBtn.innerHTML = `${icon('grid', 14)} 答题卡 (${cnt.answered}/${cnt.total})`;
       },
     });
 

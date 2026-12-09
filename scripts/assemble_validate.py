@@ -291,12 +291,147 @@ def assemble_math(meta: dict, errors: list) -> dict:
     return exam_obj
 
 
+def clean_snippet(text: str, max_len: int = 160) -> str:
+    txt = re.sub(r"</?u>", "", text or "")
+    txt = re.sub(r"\s+", " ", txt).strip()
+    return txt[:max_len] + ("…" if len(txt) > max_len else "")
+
+
+def build_search_index(assembled_exams: list) -> dict:
+    items = []
+    for exam in assembled_exams:
+        eid = exam["id"]
+        etitle = exam["title"]
+        year = exam["year"]
+        subj = exam["subject"]
+
+        if subj == "math1":
+            for prob in exam.get("problems") or []:
+                topic = prob.get("topic") or "数学"
+                exp_sum = (prob.get("explanation") or {}).get("summary") or ""
+                stem_clean = clean_snippet(prob.get("stem") or "", 140)
+                search_text = " ".join([
+                    etitle, str(year), prob.get("title") or prob["id"], topic,
+                    prob.get("stem") or "", exp_sum,
+                ])
+                items.append({
+                    "examId": eid,
+                    "examTitle": etitle,
+                    "year": year,
+                    "subject": subj,
+                    "sectionKey": prob["id"],
+                    "sectionLabel": "文科数学 Beta",
+                    "qid": prob["id"],
+                    "label": prob.get("title") or prob["id"],
+                    "title": topic,
+                    "tags": [topic],
+                    "vocab": [],
+                    "snippet": stem_clean,
+                    "searchText": clean_snippet(search_text, 1200),
+                })
+            continue
+
+        secs = exam.get("sections") or {}
+
+        # Writing prompts
+        for pr in (secs.get("writing") or {}).get("prompts") or []:
+            search_text = " ".join([
+                etitle, str(year), "記述 作文", pr.get("title") or "",
+                pr.get("prompt") or "", pr.get("chineseGuide") or "",
+            ])
+            items.append({
+                "examId": eid,
+                "examTitle": etitle,
+                "year": year,
+                "subject": subj,
+                "sectionKey": "writing",
+                "sectionLabel": "記述",
+                "qid": pr["id"],
+                "label": pr.get("title") or "記述問題",
+                "title": clean_snippet(pr.get("prompt") or "", 72),
+                "tags": ["記述作文"],
+                "vocab": [],
+                "snippet": clean_snippet(pr.get("chineseGuide") or pr.get("prompt") or "", 160),
+                "searchText": clean_snippet(search_text, 1200),
+            })
+
+        # Reading passages + questions
+        passages_by_id = {
+            p["id"]: p for p in ((secs.get("reading") or {}).get("passages") or [])
+        }
+        for q in (secs.get("reading") or {}).get("questions") or []:
+            passage = passages_by_id.get(q.get("passageId"), {})
+            exp = q.get("explanation") or {}
+            vocab_list = [
+                f"{v.get('word', '')}({v.get('reading', '')}) {v.get('meaning', '')}".strip()
+                for v in (exp.get("vocab") or [])
+            ]
+            search_text = " ".join([
+                etitle, str(year), "読解", q.get("label") or "",
+                passage.get("title") or "", (passage.get("body") or "")[:900],
+                passage.get("source") or "",
+                q.get("stem") or "", " ".join(q.get("options") or []),
+                " ".join(q.get("tags") or []), " ".join(vocab_list),
+                exp.get("summary") or "",
+            ])
+            items.append({
+                "examId": eid,
+                "examTitle": etitle,
+                "year": year,
+                "subject": subj,
+                "sectionKey": "reading",
+                "sectionLabel": "読解",
+                "qid": q["id"],
+                "label": q.get("label") or f"問{q['answerNo']}",
+                "title": passage.get("title") or clean_snippet(q.get("stem") or "", 60),
+                "tags": q.get("tags") or [],
+                "vocab": vocab_list[:4],
+                "snippet": clean_snippet(f"{q.get('stem') or ''} — {exp.get('summary') or ''}", 165),
+                "searchText": clean_snippet(search_text, 1600),
+            })
+
+        # Listening-Reading & Listening
+        for sec_key, sec_label in [("listeningReading", "聴読解"), ("listening", "聴解")]:
+            for q in (secs.get(sec_key) or {}).get("questions") or []:
+                exp = q.get("explanation") or {}
+                vocab_list = [
+                    f"{v.get('word', '')}({v.get('reading', '')}) {v.get('meaning', '')}".strip()
+                    for v in (exp.get("vocab") or [])
+                ]
+                script_txt = " ".join(t.get("text") or "" for t in (q.get("script") or []))
+                search_text = " ".join([
+                    etitle, str(year), sec_label, q.get("label") or "",
+                    q.get("stem") or "", script_txt[:900],
+                    " ".join(q.get("options") or []),
+                    " ".join(q.get("tags") or []), " ".join(vocab_list),
+                    exp.get("summary") or "",
+                ])
+                items.append({
+                    "examId": eid,
+                    "examTitle": etitle,
+                    "year": year,
+                    "subject": subj,
+                    "sectionKey": sec_key,
+                    "sectionLabel": sec_label,
+                    "qid": q["id"],
+                    "label": q.get("label") or f"問{q['answerNo']}",
+                    "title": clean_snippet(q.get("stem") or "", 68),
+                    "tags": q.get("tags") or [],
+                    "vocab": vocab_list[:4],
+                    "snippet": clean_snippet(f"{exp.get('summary') or script_txt}", 165),
+                    "searchText": clean_snippet(search_text, 1600),
+                })
+
+    return {"version": 1, "count": len(items), "items": items}
+
+
 def main():
     EXAMS_OUT_DIR.mkdir(parents=True, exist_ok=True)
     FIGURES_OUT_DIR.mkdir(parents=True, exist_ok=True)
 
     errors = []
     manifest_exams = []
+    assembled_exams = []
 
     for meta in EXAM_META:
         exam_id = meta["id"]
@@ -316,6 +451,7 @@ def main():
         out_path = EXAMS_OUT_DIR / f"{exam_id}.json"
         out_path.write_text(json.dumps(exam_obj, ensure_ascii=False, indent=2), encoding="utf-8")
         manifest_exams.append(meta)
+        assembled_exams.append(exam_obj)
         print(f"[ASSEMBLED] {exam_id}: {stat_str} -> {out_path}")
 
     manifest_path = DATA_DIR / "manifest.json"
@@ -324,6 +460,14 @@ def main():
         encoding="utf-8",
     )
     print(f"[MANIFEST] {manifest_path}")
+
+    search_index = build_search_index(assembled_exams)
+    search_path = DATA_DIR / "search-index.json"
+    search_path.write_text(
+        json.dumps(search_index, ensure_ascii=False, separators=(",", ":")),
+        encoding="utf-8",
+    )
+    print(f"[SEARCH-INDEX] {search_index['count']} items -> {search_path} ({search_path.stat().st_size / 1024:.1f} KB)")
 
     if errors:
         print("\n=== VALIDATION ERRORS ===", file=sys.stderr)
