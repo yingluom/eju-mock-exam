@@ -285,6 +285,7 @@ export function initSearchModal({ navigate }) {
     });
 
     inp?.addEventListener('keydown', (e) => {
+      if (e.isComposing || e.keyCode === 229) return;
       const { matched } = getFilteredResults();
       if (e.key === 'ArrowDown' && matched.length > 0) {
         e.preventDefault();

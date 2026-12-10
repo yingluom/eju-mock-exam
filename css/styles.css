@@ -340,8 +340,16 @@ mark.search-hl { background: var(--highlight-bg); color: inherit; padding: 0 2px
 .explanation-summary { padding: 0 0 0 14px; margin-bottom: 20px; border-left: 2px solid var(--border-strong); font-size: 14px; line-height: 1.9; }
 .option-analysis-list { list-style: none; margin: 0 0 22px; padding: 0; display: flex; flex-direction: column; }
 .option-analysis-list li { padding: 12px 0; border-bottom: 1px solid var(--border); font-size: 13px; line-height: 1.9; }
-.vocab-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(190px,1fr)); gap: 0 20px; }
-.vocab-chip { padding: 9px 0; border-bottom: 1px solid var(--border); font-size: 12px; line-height: 1.8; }
+.vocab-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(220px,1fr)); gap: 0 20px; }
+.vocab-chip { padding: 10px 0; border-bottom: 1px solid var(--border); font-size: 12px; line-height: 1.75; display: flex; flex-direction: column; gap: 6px; }
+.vocab-chip-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.vocab-hub-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 6px; }
+.vocab-reading { font-weight: 400; font-size: 13px; color: var(--text-secondary); }
+.vocab-meaning { margin: 4px 0 0; font-size: 13px; color: var(--text-secondary); line-height: 1.65; }
+.vocab-meaning.is-masked { display: inline-block; filter: blur(5px); user-select: none; cursor: pointer; background: var(--bg-subtle); padding: 1px 8px; border-radius: 3px; transition: filter .15s; }
+.vocab-meaning.is-masked:hover { filter: blur(3px); }
+.history-bar-track { margin-top: 8px; height: 4px; max-width: 280px; background: var(--bg-subtle); border-radius: 2px; overflow: hidden; }
+.history-bar-fill { height: 100%; background: var(--primary); transition: width .2s; }
 .math-stem { font-size: var(--passage-size); line-height: 1.95; overflow-wrap: break-word; }
 .math-stem p { margin: 0 0 1em; }
 .katex-display { overflow-x: auto; overflow-y: hidden; padding: 4px 0; max-width: 100%; }

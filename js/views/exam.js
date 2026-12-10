@@ -16,13 +16,15 @@ import {
   getInProgress,
   getPrefs,
   isBookmarked,
+  isVocabSaved,
   recordWrongQuestion,
   saveAttempt,
   saveInProgress,
   savePrefs,
   toggleBookmark,
+  toggleVocab,
 } from '../store.js';
-import { JapaneseTTSPlayer } from '../tts-player.js';
+import { JapaneseTTSPlayer, speakJapaneseText } from '../tts-player.js';
 
 export function escapeHtml(str) {
   return String(str)
@@ -123,6 +125,7 @@ export async function renderExamView(
   let elapsedSeconds = 0;
   let reviewAttempt = null;
 
+  let passageHighlights = {};
   if (mode === 'review' && attemptId) {
     reviewAttempt = getAttemptById(attemptId);
     if (reviewAttempt) {
@@ -140,12 +143,12 @@ export async function renderExamView(
       memos = saved.memos || {};
       writingDrafts = saved.writingDrafts || {};
       checkedMap = saved.checkedMap || {};
+      passageHighlights = saved.passageHighlights || {};
       elapsedSeconds = saved.elapsedSeconds || 0;
     }
   }
 
   // UI state
-  const passageHighlights = {};
   let showScriptMap = {};
   let showWritingSample = mode === 'review';
   let activeWritingIdx = 0;
@@ -206,6 +209,7 @@ export async function renderExamView(
       memos,
       writingDrafts,
       checkedMap,
+      passageHighlights,
       elapsedSeconds,
     });
   };
@@ -218,8 +222,10 @@ export async function renderExamView(
       elapsedSeconds = info.elapsedSeconds;
       const timerEl = root.querySelector('#exam-timer-box');
       if (timerEl) {
-        timerEl.querySelector('.timer-value').textContent = info.formatted;
-        timerEl.querySelector('.timer-label').textContent = info.paused ? '已暂停' : mode === 'exam' ? '剩余' : '已用时';
+        const valEl = timerEl.querySelector('.timer-value');
+        const lblEl = timerEl.querySelector('.timer-label');
+        if (valEl) valEl.textContent = info.formatted;
+        if (lblEl) lblEl.textContent = info.paused ? '已暂停' : mode === 'exam' ? '剩余' : '已用时';
         timerEl.setAttribute('aria-label', `${info.paused ? '已暂停，' : ''}${mode === 'exam' ? '剩余时间' : '已用时间'}`);
         timerEl.classList.toggle('warning', info.warning);
       }
@@ -742,6 +748,10 @@ export async function renderExamView(
     const starred = isBookmarked(examId, q.id);
     const flagged = Boolean(flags[q.id]);
     const elimSet = new Set(eliminated[q.id] || []);
+    const objSections = sections.filter((s) => s.key !== 'writing');
+    const objSecIdx = objSections.findIndex((s) => s.key === sec.key);
+    const prevSec = objSecIdx > 0 ? objSections[objSecIdx - 1] : null;
+    const nextSec = objSecIdx >= 0 && objSecIdx < objSections.length - 1 ? objSections[objSecIdx + 1] : null;
 
     root.querySelector('#sec-progress-text').textContent = `${sec.label} · 第 ${currentQIndex + 1} / ${items.length} 题`;
 
@@ -897,8 +907,12 @@ export async function renderExamView(
 
         <div class="q-nav-footer">
           <div style="display:flex; gap:8px;">
-            <button type="button" class="btn btn-sm" id="prev-q-btn" ${currentQIndex === 0 ? 'disabled' : ''}>${icon('chevronLeft', 14)} 上一题</button>
-            <button type="button" class="btn btn-sm" id="next-q-btn" ${currentQIndex >= items.length - 1 ? 'disabled' : ''}>下一题 ${icon('chevronRight', 14)}</button>
+            <button type="button" class="btn btn-sm" id="prev-q-btn" ${currentQIndex === 0 && !prevSec ? 'disabled' : ''}>
+              ${icon('chevronLeft', 14)} ${currentQIndex === 0 && prevSec ? `返回 ${prevSec.label}` : '上一题'}
+            </button>
+            <button type="button" class="btn btn-sm" id="next-q-btn" ${currentQIndex >= items.length - 1 && !nextSec ? 'disabled' : ''}>
+              ${currentQIndex >= items.length - 1 && nextSec ? `进入 ${nextSec.label}` : '下一题'} ${icon('chevronRight', 14)}
+            </button>
           </div>
           ${
             mode === 'practice'
@@ -936,10 +950,23 @@ export async function renderExamView(
                    (q.explanation.vocab || []).length > 0
                      ? `<div class="vocab-grid">
                           ${q.explanation.vocab
-                            .map(
-                              (v) =>
-                                `<span class="vocab-chip"><strong>${escapeHtml(v.word)}</strong>（${escapeHtml(v.reading || '')}）：${escapeHtml(v.meaning || '')}</span>`
-                            )
+                            .map((v, vIdx) => {
+                              const savedV = isVocabSaved(v.word);
+                              return `
+                                <div class="vocab-chip">
+                                  <div class="vocab-chip-text">
+                                    <strong lang="ja">${escapeHtml(v.word)}</strong>${v.reading ? `（${escapeHtml(v.reading)}）` : ''}：${escapeHtml(v.meaning || '')}
+                                  </div>
+                                  <div class="vocab-chip-actions">
+                                    <button type="button" class="btn btn-xs btn-ghost vocab-speak-btn" data-word="${escapeAttribute(v.word)}" title="朗读该词" aria-label="朗读 ${escapeAttribute(v.word)}">
+                                      ${icon('volume', 13)}
+                                    </button>
+                                    <button type="button" class="btn btn-xs ${savedV ? 'btn-primary' : 'btn-ghost'} vocab-save-btn" data-vidx="${vIdx}" aria-pressed="${savedV}">
+                                      ${savedV ? `${icon('check', 12)} 已收词` : `${icon('plus', 12)} 生词本`}
+                                    </button>
+                                  </div>
+                                </div>`;
+                            })
                             .join('')}
                         </div>`
                      : ''
@@ -979,6 +1006,7 @@ export async function renderExamView(
         range.surroundContents(mark);
         sel.removeAllRanges();
         passageHighlights[passage.id] = bodyEl.innerHTML;
+        persistProgress();
         render();
       } catch {
         showToast('跨段落选区暂不支持一次高亮，请分段选中');
@@ -987,6 +1015,7 @@ export async function renderExamView(
 
     workspace.querySelector('#clear-hl-btn')?.addEventListener('click', () => {
       delete passageHighlights[passage.id];
+      persistProgress();
       render();
     });
 
@@ -1029,13 +1058,7 @@ export async function renderExamView(
         el.classList.toggle('active', st.state !== 'idle' && Number(el.dataset.tidx) === st.currentIndex);
       });
     };
-    tts.onStateChange({
-      supported: tts.supported,
-      state: tts.state,
-      currentIndex: tts.currentIndex,
-      totalTurns: tts.script.length,
-      currentSpeaker: tts.script[tts.currentIndex]?.speaker || '',
-    });
+    tts.syncState();
 
     workspace.querySelector('#tts-play-btn')?.addEventListener('click', () => {
       if (tts.state === 'playing') tts.pause();
@@ -1103,16 +1126,48 @@ export async function renderExamView(
       });
     });
 
+    // Vocab speak & save
+    workspace.querySelectorAll('.vocab-speak-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const ok = speakJapaneseText(btn.dataset.word || '');
+        if (!ok) showToast('当前浏览器未提供日语朗读引擎');
+      });
+    });
+    workspace.querySelectorAll('.vocab-save-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const v = (q.explanation?.vocab || [])[Number(btn.dataset.vidx)];
+        if (!v) return;
+        const added = toggleVocab({
+          word: v.word,
+          reading: v.reading || '',
+          meaning: v.meaning || '',
+          examId,
+          examTitle: exam.title,
+          label: `${sec.label} · ${q.label || `問${q.answerNo}`}`,
+        });
+        showToast(added ? `已收录「${v.word}」到生词本` : `已从生词本移除「${v.word}」`);
+        render();
+      });
+    });
+
     // Nav & Check
     workspace.querySelector('#prev-q-btn')?.addEventListener('click', () => {
       if (currentQIndex > 0) {
         currentQIndex -= 1;
+        render();
+      } else if (prevSec) {
+        currentSectionKey = prevSec.key;
+        currentQIndex = Math.max(0, prevSec.items.length - 1);
         render();
       }
     });
     workspace.querySelector('#next-q-btn')?.addEventListener('click', () => {
       if (currentQIndex < items.length - 1) {
         currentQIndex += 1;
+        render();
+      } else if (nextSec) {
+        currentSectionKey = nextSec.key;
+        currentQIndex = 0;
         render();
       }
     });

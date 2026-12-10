@@ -10,6 +10,7 @@ const KEYS = {
   HISTORY: `${PREFIX}history`,
   WRONGBOOK: `${PREFIX}wrongbook`,
   BOOKMARKS: `${PREFIX}bookmarks`,
+  VOCAB: `${PREFIX}vocab`,
   PREFS: `${PREFIX}prefs`,
 };
 
@@ -166,6 +167,44 @@ export function toggleBookmark(examId, questionId, meta = {}) {
   return true;
 }
 
+/* Vocabulary Notebook: map keyed by word */
+export function getVocab() {
+  return readJSON(KEYS.VOCAB, {});
+}
+
+export function isVocabSaved(word) {
+  if (!word) return false;
+  const vocab = getVocab();
+  return Boolean(vocab[word]);
+}
+
+export function toggleVocab({ word, reading = '', meaning = '', examId = '', examTitle = '', label = '' }) {
+  if (!word) return false;
+  const vocab = getVocab();
+  if (vocab[word]) {
+    delete vocab[word];
+    writeJSON(KEYS.VOCAB, vocab);
+    return false;
+  }
+  vocab[word] = {
+    word,
+    reading,
+    meaning,
+    examId,
+    examTitle,
+    label,
+    savedAt: new Date().toISOString(),
+  };
+  writeJSON(KEYS.VOCAB, vocab);
+  return true;
+}
+
+export function removeVocab(word) {
+  const vocab = getVocab();
+  delete vocab[word];
+  writeJSON(KEYS.VOCAB, vocab);
+}
+
 /* Backup Export / Import */
 export function exportBackup() {
   return JSON.stringify(
@@ -177,6 +216,7 @@ export function exportBackup() {
       history: getHistory(),
       wrongbook: getWrongbook(),
       bookmarks: getBookmarks(),
+      vocab: getVocab(),
     },
     null,
     2
@@ -193,4 +233,5 @@ export function importBackup(jsonStr) {
   if (Array.isArray(data.history)) writeJSON(KEYS.HISTORY, data.history);
   if (data.wrongbook) writeJSON(KEYS.WRONGBOOK, data.wrongbook);
   if (data.bookmarks) writeJSON(KEYS.BOOKMARKS, data.bookmarks);
+  if (data.vocab) writeJSON(KEYS.VOCAB, data.vocab);
 }

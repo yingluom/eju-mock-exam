@@ -177,6 +177,10 @@ export class JapaneseTTSPlayer {
     }
   }
 
+  syncState() {
+    this._emit();
+  }
+
   _emit() {
     if (this.onStateChange) {
       this.onStateChange({
@@ -189,5 +193,29 @@ export class JapaneseTTSPlayer {
         currentSpeaker: this.script[this.currentIndex]?.speaker || '',
       });
     }
+  }
+}
+
+/**
+ * One-click Japanese word/phrase pronunciation helper via Web Speech API.
+ */
+export function speakJapaneseText(text, rate = 0.95) {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') {
+    return false;
+  }
+  const clean = String(text || '').trim();
+  if (!clean) return false;
+  try {
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(clean);
+    utter.lang = 'ja-JP';
+    utter.rate = rate;
+    const voices = window.speechSynthesis.getVoices() || [];
+    const jaVoice = voices.find((v) => v.lang && v.lang.toLowerCase().startsWith('ja'));
+    if (jaVoice) utter.voice = jaVoice;
+    window.speechSynthesis.speak(utter);
+    return true;
+  } catch {
+    return false;
   }
 }

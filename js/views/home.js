@@ -9,6 +9,7 @@ import {
   getBookmarks,
   getHistory,
   getPrefs,
+  getVocab,
   getWrongbook,
   savePrefs,
 } from '../store.js';
@@ -51,6 +52,7 @@ export function renderHomeView(root, { manifest, navigate, applyPrefs, openSearc
     const inProgress = getAllInProgress();
     const activeWrongCount = Object.values(getWrongbook()).filter((entry) => !entry.mastered).length;
     const bookmarkCount = Object.keys(getBookmarks()).length;
+    const vocabCount = Object.keys(getVocab()).length;
     const exams = allExams.filter((exam) => (
       (subjectFilter === 'all' || exam.subject === subjectFilter)
       && (yearFilter === 'all' || String(exam.year) === yearFilter)
@@ -146,6 +148,9 @@ export function renderHomeView(root, { manifest, navigate, applyPrefs, openSearc
             </button>
             <button type="button" class="btn btn-sm btn-ghost" id="nav-bookmarks">
               ${icon('bookmark', 15)} 收藏 ${bookmarkCount > 0 ? `<span class="badge badge-primary">${bookmarkCount}</span>` : ''}
+            </button>
+            <button type="button" class="btn btn-sm btn-ghost" id="nav-vocab">
+              ${icon('layers', 15)} 生词本 ${vocabCount > 0 ? `<span class="badge badge-primary">${vocabCount}</span>` : ''}
             </button>
             <button type="button" class="btn btn-sm btn-ghost" id="toggle-theme-btn" aria-label="切换为${prefs.theme === 'dark' ? '浅色' : '深色'}主题">
               ${prefs.theme === 'dark' ? `${icon('sun', 15)} 浅色` : `${icon('moon', 15)} 深色`}
@@ -243,9 +248,9 @@ export function renderHomeView(root, { manifest, navigate, applyPrefs, openSearc
               <p>继续收录 2015–2018、2024 及最新回次 EJU 日本语过去问，并逐步补齐部分年份缺失的听力原文脚本与官方解答例。</p>
             </article>
             <article class="home-roadmap-item">
-              <span class="badge badge-primary">计划中</span>
+              <span class="badge badge-success">生词本已上线 · 组卷计划中</span>
               <h3>按考点专项组卷 &amp; 生词本</h3>
-              <p>支持按「内容一致」「<span lang="ja">主張・要旨</span>」「<span lang="ja">行動経済学</span>」等标签随机抽取专项练习卷，并一键将解析重点词收入个人日语生词本。</p>
+              <p>已支持在解析中一键收录生词、点击朗读与自测导出；后续将支持按「内容一致」「<span lang="ja">主張・要旨</span>」等标签随机抽取专项练习卷。</p>
             </article>
             <article class="home-roadmap-item">
               <span class="badge badge-warning">计划中</span>
@@ -274,6 +279,7 @@ export function renderHomeView(root, { manifest, navigate, applyPrefs, openSearc
     root.querySelector('#nav-open-search')?.addEventListener('click', () => openSearch(''));
     root.querySelector('#nav-wrongbook')?.addEventListener('click', () => navigate('#/wrongbook?tab=wrong'));
     root.querySelector('#nav-bookmarks')?.addEventListener('click', () => navigate('#/wrongbook?tab=bookmarks'));
+    root.querySelector('#nav-vocab')?.addEventListener('click', () => navigate('#/wrongbook?tab=vocab'));
     root.querySelector('#home-history')?.addEventListener('click', () => navigate('#/wrongbook?tab=history'));
     root.querySelector('#toggle-theme-btn')?.addEventListener('click', () => {
       savePrefs({ theme: getPrefs().theme === 'dark' ? 'light' : 'dark' });
